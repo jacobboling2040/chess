@@ -321,6 +321,16 @@ button.wide{width:100%}
 .isslabels .badge{font-size:11px;padding:0 6px}
 .isslinks{justify-content:space-between}
 a.linkbtn{display:inline-flex;align-items:center}
+.repform{display:grid;gap:8px}
+.repform label:not(.cbx){margin-top:6px}
+.repform input:not([type=checkbox]),.repform textarea{font:16px var(--fb);border-radius:3px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 12px;width:100%;box-sizing:border-box}
+.repform input:not([type=checkbox]){min-height:44px;padding-block:0}
+.repform textarea{resize:vertical;min-height:7em;line-height:1.4}
+.repform input:focus-visible,.repform textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.repform .small{font-size:12px;margin:0}
+.repenv summary{cursor:pointer;font-size:13px;color:var(--mute)}
+.repenv pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:var(--mute);margin:6px 0 0;max-height:10em;overflow:auto}
+.repdone{display:grid;gap:4px}
 
 /* ---------- New game dialog ---------- */
 .ngcard{width:min(94vw,560px);text-align:left;display:grid;gap:18px}

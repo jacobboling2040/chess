@@ -69,6 +69,7 @@ export const S = {
   dragFrom: null as Square | null,
   pgnLabel: 'Copy PGN',
   /* menu drawer */
+  reportKind: null as ReportKind | null,
   menuOpen: false, view: 'main' as View, tab: 'moves', setTab: 'look', narrow: false,
   /* dialogs */
   dlg: null as Dlg | null, dlgOpen: false,
@@ -786,7 +787,7 @@ export const act = {
   pgn: () => copyPgn(),
   settings: () => openSettings(),
   issues: () => openIssues(),
-  report: () => reportIssue('bug'),
+  report: () => openIssues('bug'),
   first: () => goto(0), prev: () => goto(cur() - 1), next: () => goto(cur() + 1), last: () => goto(Infinity),
 };
 type ActKey = keyof typeof act;
@@ -820,23 +821,45 @@ export function openSettings(tab?: string) {
   setMenu(true);
 }
 export function showView(v: View) { S.view = v; emit(); }
-export function openIssues() { S.view = 'issues'; setMenu(true); }
+export function openIssues(form: ReportKind | null = null) { S.view = 'issues'; S.reportKind = form; setMenu(true); }
 
-/* ---------- issues: the tracker lives on GitHub; new issues open there with the game state filled in ---------- */
+/* ---------- issues: reports are written in the app, saved to Firestore, and a GitHub Action
+   (.github/workflows/sync-reports.yml) turns each one into a GitHub issue ---------- */
 export const REPO = 'jacobboling2040/chess', GH = 'https://github.com/' + REPO;
-export function reportIssue(kind: 'bug' | 'idea' = 'bug') {
-  const bug = kind === 'bug', moves = S.game.history();
-  const env = [
+export type ReportKind = 'bug' | 'idea';
+export interface ReportDoc { kind: ReportKind; title: string; body: string; env: string; uid: string; created: number }
+export const REPORT_LIMITS = { title: 120, body: 4000, env: 4000 };
+/** What the report includes about this session: the game and the device. */
+export function reportEnv() {
+  const moves = S.game.history();
+  return [
     '**Mode:** ' + modeLabel(),
     '**Position (FEN):** `' + S.game.fen() + '`',
     moves.length ? '**Moves:** ' + S.game.pgn().replace(/\[[^\]]*\]\s*/g, '').trim() : '',
     '**Browser:** ' + navigator.userAgent,
     '**Screen:** ' + innerWidth + '×' + innerHeight + ' @' + devicePixelRatio + 'x',
-  ].filter(Boolean).join('\n');
-  const body = bug
-    ? '### What happened?\n\n\n### What did you expect?\n\n\n### Steps to reproduce\n1. \n\n---\n' + env
-    : '### What would you like?\n\n\n### Why would it help?\n\n';
-  open(GH + '/issues/new?' + new URLSearchParams({ title: bug ? '' : 'Feature: ', body, labels: bug ? 'bug' : 'enhancement' }), '_blank', 'noopener');
+  ].filter(Boolean).join('\n').slice(0, REPORT_LIMITS.env);
+}
+const SENT_KEY = 'chess.reportSent', REPORT_GAP = 30e3;
+/** Saves a report for the GitHub sync; throws an Error with a message fit to show. */
+export async function sendReport(r: { kind: ReportKind; title: string; body: string; withEnv: boolean }) {
+  const title = r.title.trim(), body = r.body.trim();
+  if (!title) throw new Error('Add a short title.');
+  const wait = Number(localStorage.getItem(SENT_KEY) ?? 0) + REPORT_GAP - Date.now();
+  if (wait > 0) throw new Error('You just sent one. Try again in ' + Math.ceil(wait / 1000) + 's.');
+  let cfg = FIREBASE_CONFIG;
+  if (new URLSearchParams(location.search).has('emulator') && !cfg.apiKey) cfg = { apiKey: 'demo-key', projectId: 'demo-chess', authDomain: 'localhost' };
+  if (!cfg.apiKey || !cfg.projectId) throw new Error('Reporting is not set up yet (no Firebase config).');
+  try {
+    const { db, uid } = net.db && net.uid ? { db: net.db, uid: net.uid } : await (await import('./online-db')).connect(cfg);
+    await db.doc<ReportDoc>('reports/' + crypto.randomUUID()).set({
+      kind: r.kind, title: title.slice(0, REPORT_LIMITS.title), body: body.slice(0, REPORT_LIMITS.body),
+      env: r.withEnv ? reportEnv() : '', uid, created: Date.now(),
+    });
+  } catch (e) {
+    throw new Error('Could not send the report' + (errCode(e) ? ' (' + errCode(e) + ')' : '') + '. Check your connection and try again.');
+  }
+  localStorage.setItem(SENT_KEY, String(Date.now()));
 }
 /* auto-hide: your own move, a tap on the empty space around the board, or starting a game closes the menu */
 export function autoHide() { if (S.cfg.autohide && S.menuOpen) setMenu(false); }
@@ -871,7 +894,7 @@ export function commands(): CmdGroup[] {
     { type: 'group', label: 'Panel', items: [{ value: 'tab:moves', label: 'Show moves' }, ...(online ? [{ value: 'tab:online', label: 'Show online games, lobbies and leaderboard' }] : [])] },
     { type: 'group', label: 'Help', items: [
       { value: 'issues', label: 'Show issues', keywords: ['bugs', 'github', 'feedback', 'tracker'] },
-      { value: 'report', label: 'Report a bug on GitHub', keywords: ['issue', 'feedback', 'problem', 'broken'] }] },
+      { value: 'report', label: 'Report a bug', keywords: ['issue', 'feedback', 'problem', 'broken'] }] },
   ];
 }
 export const commandData = (): CommandData => commands();

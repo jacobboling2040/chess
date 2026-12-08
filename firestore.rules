@@ -6,6 +6,19 @@ service cloud.firestore {
     function me() { return request.auth.uid; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
+    // Bug reports and feature ideas from the in-app form. Write-only for players: the
+    // sync-reports GitHub Action reads them with a service account and opens the GitHub issues.
+    match /reports/{rid} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['kind', 'title', 'body', 'env', 'uid', 'created'])
+        && request.resource.data.uid == me()
+        && request.resource.data.kind in ['bug', 'idea']
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
+        && request.resource.data.body is string && request.resource.data.body.size() <= 4000
+        && request.resource.data.env is string && request.resource.data.env.size() <= 4000
+        && request.resource.data.created is int;
+    }
+
     // Nicknames
     match /players/{uid} {
       allow read: if signedIn();

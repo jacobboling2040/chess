@@ -62,6 +62,17 @@ The site needs a build step now, so Pages deploys from GitHub Actions:
 1. Go to **Settings → Pages** and set **Source** to **GitHub Actions**.
 2. Push to `main`. The workflow in `.github/workflows/deploy.yml` runs `npm run build` and publishes `dist/`. The site appears at `https://<user>.github.io/chess/`.
 
+## 3. In-app bug reports → GitHub issues
+
+Players report bugs and suggest features from **Menu → Issues** (or "Report a bug" in the command palette); no GitHub account needed. Each report is saved to the Firestore `reports` collection (create-only for players; see `firestore.rules`), and `.github/workflows/sync-reports.yml` runs every 15 minutes to turn new reports into issues labelled `bug` or `enhancement`.
+
+1. Deploy the updated rules: `firebase deploy --only firestore:rules`.
+2. In the Firebase console, open **Project settings → Service accounts → Generate new private key**.
+3. In GitHub, add the whole JSON file as the repository secret `FIREBASE_SERVICE_ACCOUNT` (**Settings → Secrets and variables → Actions**).
+4. Run the workflow once from the **Actions** tab to check it.
+
+Without the secret, the workflow exits quietly and reports wait in Firestore until it's added.
+
 ## Run locally
 
 ```sh

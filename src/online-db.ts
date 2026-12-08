@@ -1,7 +1,7 @@
 // Thin Firestore adapter with a small, chainable API (db.doc(path).get/set/update/delete/onSnapshot,
 // db.collection(path).where/.orderBy/.limit/.onSnapshot). Loaded with a dynamic import() only when
 // someone opens the Online tab, so Firebase stays out of the main bundle.
-import { initializeApp, type FirebaseOptions } from 'firebase/app';
+import { getApp, getApps, initializeApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, connectAuthEmulator, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import {
   getFirestore, connectFirestoreEmulator, doc as fsDoc, collection as fsCollection, getDoc, setDoc, updateDoc, deleteDoc,
@@ -43,12 +43,20 @@ export interface Db {
   transaction<R>(fn: (tx: Tx) => Promise<R>): Promise<R>;
 }
 
-export async function connect(config: FirebaseOptions): Promise<{ uid: string; db: Db }> {
-  const app = initializeApp(config);
+let once: Promise<{ uid: string; db: Db }> | null = null;
+/** Connects once per page; bug reports and online play share the same app and sign-in. */
+export function connect(config: FirebaseOptions): Promise<{ uid: string; db: Db }> {
+  once ??= open(config).catch((e: unknown) => { once = null; throw e; });
+  return once;
+}
+
+async function open(config: FirebaseOptions): Promise<{ uid: string; db: Db }> {
+  // a retry after a failed sign-in reuses the app (and emulator wiring) from the first attempt
+  const fresh = !getApps().length, app = fresh ? initializeApp(config) : getApp();
   const auth = getAuth(app);
   const fs = getFirestore(app);
   // Local testing: open the page with ?emulator to use `firebase emulators:start` instead of the live project.
-  if (new URLSearchParams(location.search).has('emulator')) {
+  if (fresh && new URLSearchParams(location.search).has('emulator')) {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(fs, '127.0.0.1', 8080);
   }

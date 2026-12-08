@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control';
-import { GH, REPO, reportIssue, showView } from './store';
+import { emit, GH, REPO, REPORT_LIMITS, reportEnv, S, sendReport, showView, type ReportKind } from './store';
 import { BackIcon } from './icons';
 
 type IssueState = 'open' | 'closed' | 'all';
@@ -43,7 +43,69 @@ function IssueRow({ i }: { i: Issue }) {
   );
 }
 
+const openForm = (k: ReportKind | null) => { S.reportKind = k; emit(); };
+
+function ReportForm({ kind, close }: { kind: ReportKind; close: ReactNode }) {
+  const bug = kind === 'bug';
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [withEnv, setWithEnv] = useState(bug);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [sent, setSent] = useState(false);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setErr('');
+    sendReport({ kind, title, body, withEnv }).then(
+      () => { setSent(true); setBusy(false); },
+      (x: unknown) => { setErr(x instanceof Error ? x.message : 'Could not send the report.'); setBusy(false); },
+    );
+  };
+
+  return (
+    <div className="view">
+      <div className="sheethead">
+        <button className="iconbtn" aria-label="Back to issues" title="Back" onClick={() => openForm(null)}><BackIcon /></button>
+        <h2 className="sethead">{bug ? 'Report a bug' : 'Suggest a feature'}</h2>
+        {close}
+      </div>
+      {sent ? (
+        <div className="repdone" role="status">
+          <p><b>Thanks, it's sent.</b></p>
+          <p className="mute">It will show up as an issue on GitHub within about 15 minutes.</p>
+          <div className="row">
+            <button className="pri grow" onClick={() => openForm(null)}>Back to issues</button>
+          </div>
+        </div>
+      ) : (
+        <form className="repform" onSubmit={submit}>
+          <label htmlFor="reptitle">Title</label>
+          <input id="reptitle" required autoFocus maxLength={REPORT_LIMITS.title} autoComplete="off" value={title} onChange={e => setTitle(e.target.value)}
+            placeholder={bug ? 'e.g. Castling is blocked after undo' : 'e.g. Show captured pieces'} />
+          <label htmlFor="repbody">{bug ? 'What happened?' : 'What would you like?'}</label>
+          <textarea id="repbody" rows={6} maxLength={REPORT_LIMITS.body} value={body} onChange={e => setBody(e.target.value)}
+            placeholder={bug ? 'What you did, what you expected, and what happened instead.' : 'What it should do and why it would help.'} />
+          <label className="cbx"><input type="checkbox" checked={withEnv} onChange={e => setWithEnv(e.target.checked)} /> Include the current game and browser details</label>
+          {withEnv && <details className="repenv"><summary>What gets sent</summary><pre>{reportEnv()}</pre></details>}
+          <p className="mute small">Reports are posted publicly as issues on GitHub. No account needed.</p>
+          {err && <p className="err" role="alert">{err}</p>}
+          <div className="row">
+            <button type="submit" className="pri grow" disabled={busy || !title.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+            <button type="button" className="grow" onClick={() => openForm(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function IssuesView({ close }: { close: ReactNode }) {
+  return S.reportKind ? <ReportForm key={S.reportKind} kind={S.reportKind} close={close} /> : <IssueList close={close} />;
+}
+
+function IssueList({ close }: { close: ReactNode }) {
   const [state, setState] = useState<IssueState>('open');
   const [list, setList] = useState<Issue[] | null>(cache.open?.list ?? null);
   const [err, setErr] = useState('');
@@ -74,10 +136,10 @@ export function IssuesView({ close }: { close: ReactNode }) {
         <h2 className="sethead">Issues</h2>
         {close}
       </div>
-      <p className="mute">Found a bug or want a feature? Report it on GitHub. The current position and your browser are filled in for you.</p>
+      <p className="mute">Found a bug or want a feature? Tell us here and it becomes an issue on GitHub, no account needed.</p>
       <div className="row">
-        <button className="pri grow" onClick={() => reportIssue('bug')}>Report a bug</button>
-        <button className="grow" onClick={() => reportIssue('idea')}>Suggest a feature</button>
+        <button className="pri grow" onClick={() => openForm('bug')}>Report a bug</button>
+        <button className="grow" onClick={() => openForm('idea')}>Suggest a feature</button>
       </div>
       <SegmentedControl className="seg3" aria-label="Issue state" value={state} onValueChange={v => { if (v === 'open' || v === 'closed' || v === 'all') setState(v); }}>
         <SegmentedControlIndicator />
