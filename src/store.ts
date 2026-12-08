@@ -859,7 +859,8 @@ export function setLevel(v: unknown) {
 }
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 document.addEventListener('keydown', e => {
-  if (e.key.toLowerCase() !== 'n' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  // e.key is missing on the keydown Chrome fires when an autofill suggestion is picked
+  if (e.key?.toLowerCase() !== 'n' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if ((e.target as Element).closest?.('input,select,textarea,[contenteditable]')) return;
   if (S.newOpen || S.cmdOpen || S.dlgOpen) return;
   e.preventDefault(); openNew();
@@ -983,7 +984,7 @@ export function setCmdOpen(v: boolean) {
 }
 // the palette's trigger lives in the menu, which is usually closed, so Ctrl/⌘+K is bound here
 document.addEventListener('keydown', e => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key?.toLowerCase() !== 'k') return;
   e.preventDefault();
   setCmdOpen(!S.cmdOpen);
 });
