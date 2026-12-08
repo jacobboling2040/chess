@@ -1,0 +1,901 @@
+/* Chess: vs Stockfish, two players on one device, and online play (Firebase).
+   Game, engine and online state live here as one mutable store; React components read it and re-render on emit(). */
+import { useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
+import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js';
+import type { CommandData } from '@ui-sdk/react/command';
+import { startEngine } from './engine';
+import { LEVELS, level } from './levels';
+import { THEMES, THEME_VARS, buildGround } from './themes';
+import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
+import { FIREBASE_CONFIG } from './firebase-config';
+import type { Db, DocHandle, Snap } from './online-db';
+import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
+
+declare global {
+  interface Document { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void }
+  interface HTMLElement { webkitRequestFullscreen?: () => void }
+}
+
+type MoveInput = string | { from: string; to: string; promotion?: string };
+type Anim = Move | null | undefined;
+export type OnlineSection = 'games' | 'lobbies' | 'board';
+export type DlgAction = { v: string; label: string; pri?: boolean };
+export type Dlg = { kind: 'promo'; title: string; desc: string; color: Color } | { kind: 'over'; title: string; desc: string; actions: DlgAction[] };
+
+const GLYPH: Record<PieceSymbol, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+export const glyph = (t: PieceSymbol) => GLYPH[t] + '︎';
+export const FILES = 'abcdefgh';
+const ENGINE_URL = import.meta.env.BASE_URL + 'stockfish.asm.js';
+export const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const mo = (k: FlagKey) => !reduceMotion && S.cfg[k];
+export const cname = (c: Color) => c === 'w' ? 'White' : 'Black';
+
+/** chess.js 1.x throws on illegal moves; the game code expects null. */
+function play(g: Chess, m: MoveInput): Move | null {
+  try { return g.move(m); } catch { return null; }
+}
+
+/* ---------- the store ---------- */
+let version = 0;
+const listeners = new Set<() => void>();
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+/** Re-render now, so code right after can animate the updated DOM. */
+export function emit() { version++; flushSync(() => listeners.forEach(l => l())); }
+export const useStore = () => useSyncExternalStore(subscribe, () => version);
+
+/** Elements the store animates or measures; the components register them. */
+export const dom: { board: HTMLElement | null; stage: HTMLElement | null; tilt: HTMLElement | null } = { board: null, stage: null, tilt: null };
+
+const ELO0 = 1200, STALE_Q = 5 * 60e3, IDLE_CLAIM = 3 * 60e3, ABORT_AFTER = 60e3;
+export { ELO0, STALE_Q, IDLE_CLAIM, ABORT_AFTER };
+
+interface Net {
+  ok: boolean; started: boolean; msg: string; db: Db | null; uid: string | null; canWrite: boolean;
+  names: Record<string, string>; myName: string | null; nameLoaded: boolean; renaming: boolean;
+  rating: RatingDoc | null; ratingLoaded: boolean;
+  gid: string | null; ref: DocHandle<GameDoc> | null; game: GameDoc | null; my: Color | null; unsubG: (() => void) | null;
+  first: boolean; applying: boolean; busy: boolean;
+  queue: { kind: QueueKind; since: number } | null; qList: QueueDoc[]; qUnsub: (() => void) | null; qTimer: number; tick: number;
+  all: GameDoc[]; board: RatingDoc[]; rated: Record<string, boolean>; saved: string | null;
+  osec: OnlineSection;
+}
+
+export const S = {
+  game: new Chess(),
+  me: 'w' as Color, choice: 'w' as SideChoice, flipped: false, sel: null as Square | null, ready: false, over: false,
+  evalCp: 0, pendingPromo: null as { from: Square; to: Square; animate: boolean } | null, hintMove: null as string | null,
+  mode: 'ai' as Mode, autoFlip: true, viewPly: null as number | null, theme: 0, lvl: 4,
+  cfg: defaultCfg() as Cfg,
+  GX: {} as Partial<Record<Square, string>>,
+  searching: null as 'move' | 'hint' | null, pending: null as 'move' | 'hint' | null, stale: false,
+  engName: '', engNote: '', think: '', hintTxt: '', err: '', overText: '', slowLoad: false,
+  dragFrom: null as Square | null,
+  pgnLabel: 'Copy PGN',
+  /* menu drawer */
+  menuOpen: false, view: 'main' as 'main' | 'settings', tab: 'moves', setTab: 'look', narrow: false,
+  /* dialogs */
+  dlg: null as Dlg | null, dlgOpen: false,
+  newOpen: false, cmdOpen: false, cmdPages: [] as string[], cmdQuery: '',
+  ng: { mode: 'ai' as Mode, side: 'w' as SideChoice, lvl: 4, flip: true, sure: '' as string, warn: '' },
+  net: {
+    ok: false, started: false, msg: '', db: null, uid: null, canWrite: true, names: {}, myName: null, nameLoaded: false, renaming: false,
+    rating: null, ratingLoaded: false, gid: null, ref: null, game: null, my: null, unsubG: null, first: false, applying: false, busy: false,
+    queue: null, qList: [], qUnsub: null, qTimer: 0, tick: 0, all: [], board: [], rated: {}, saved: null, osec: 'games',
+  } as Net,
+};
+const net = S.net;
+
+window.addEventListener('error', e => { S.err = 'Error: ' + e.message; emit(); });
+
+interface Saved { lvl?: number; side?: SideChoice; mode?: Mode; autoFlip?: boolean; theme?: number; cfg?: Cfg; fx?: string }
+try {
+  const s = JSON.parse(localStorage.getItem('sf-chess') ?? '{}') as Saved;
+  if (Number(s.lvl) >= 1 && Number(s.lvl) <= 10) S.lvl = Math.round(Number(s.lvl));
+  if (s.side === 'w' || s.side === 'b' || s.side === 'r') S.choice = s.side;
+  if (s.mode === 'local' || s.mode === 'online') S.mode = s.mode;
+  if (s.autoFlip === false) S.autoFlip = false;
+  if (typeof s.theme === 'number' && s.theme >= 0) S.theme = s.theme;
+  S.cfg = loadCfg(s.cfg, s.fx);
+} catch { /* corrupted settings: use defaults */ }
+export const save = () => {
+  try { localStorage.setItem('sf-chess', JSON.stringify({ lvl: S.lvl, side: S.choice, mode: S.mode, autoFlip: S.autoFlip, theme: S.theme, cfg: S.cfg } satisfies Saved)); } catch { /* storage blocked */ }
+};
+try { net.saved = localStorage.getItem('sf-chess-game'); } catch { /* storage blocked */ }
+
+/* ---------- engine ---------- */
+const engine = startEngine(ENGINE_URL, {
+  onLine: handleLine,
+  onFallback: () => { S.engNote = 'Stockfish could not start; using the built-in engine.'; emit(); },
+  onStarted: (name, notes) => {
+    S.engName = name;
+    if (notes.length) { S.err = 'Load notes: ' + notes.join(' · '); emit(); }
+  },
+});
+const send = (c: string) => engine.send(c);
+
+function handleLine(line: string) {
+  if (line === 'uciok') { applyLevel(); send('isready'); }
+  else if (line === 'readyok' && !S.ready) {
+    S.ready = true; S.engNote = 'Engine: ' + S.engName;
+    if (S.mode === 'ai' && S.game.history().length === 0) newGame(); else render();
+  }
+  else if (line.startsWith('info') && S.searching === 'move' && !S.stale) parseInfo(line);
+  else if (line.startsWith('bestmove')) onBest(line.split(' ')[1]);
+}
+setTimeout(() => { if (!S.ready) { S.slowLoad = true; emit(); } }, 4000);
+
+function applyLevel() { send('setoption name Skill Level value ' + level(S.lvl).s); }
+function search(kind: 'move' | 'hint') {
+  if (!S.ready) return;
+  if (S.searching) { S.pending = kind; S.stale = true; send('stop'); return; }
+  start(kind);
+}
+function start(kind: 'move' | 'hint') {
+  S.searching = kind; S.stale = false;
+  const L = level(S.lvl);
+  if (kind === 'move') applyLevel();
+  send('position fen ' + S.game.fen());
+  if (kind === 'hint') { send('setoption name Skill Level value 20'); send('go movetime 900'); }
+  else send('go movetime ' + L.t + (L.d ? ' depth ' + L.d : ''));
+  if (kind === 'move') { S.think = 'Stockfish is thinking…'; emit(); }
+}
+function stopAll() { S.pending = null; if (S.searching) { S.stale = true; send('stop'); } S.think = ''; }
+function onBest(mv: string | undefined) {
+  const kind = S.searching, wasStale = S.stale;
+  S.searching = null; S.stale = false;
+  if (kind === 'hint') applyLevel();
+  if (S.pending) { const p = S.pending; S.pending = null; start(p); return; }
+  if (wasStale || !mv || mv === '(none)') { emit(); return; }
+  if (kind === 'move' && S.mode === 'ai' && S.game.turn() !== S.me && !S.over) {
+    S.think = '';
+    const r = play(S.game, { from: mv.slice(0, 2), to: mv.slice(2, 4), promotion: mv[4] ?? 'q' });
+    if (r) after(r); else emit();
+  } else if (kind === 'hint' && (S.mode === 'local' || S.game.turn() === S.me)) {
+    const hm = S.hintMove = mv.slice(0, 4);
+    const m = S.game.moves({ verbose: true }).find(x => x.from + x.to === hm);
+    S.hintTxt = m ? 'Stockfish suggests ' + m.san : '';
+    render();
+  } else emit();
+}
+function parseInfo(line: string) {
+  const m = line.match(/score (cp|mate) (-?\d+)/); if (!m) return;
+  let v = Number(m[2]); v = m[1] === 'mate' ? (v > 0 ? 2000 : -2000) : v;
+  S.evalCp = S.game.turn() === 'w' ? v : -v; emit();
+}
+export const evalTitle = () => 'Evaluation: ' + (Math.abs(S.evalCp) >= 2000 ? (S.evalCp > 0 ? 'White mates' : 'Black mates') : (S.evalCp > 0 ? '+' : '') + (S.evalCp / 100).toFixed(1));
+
+/* ---------- board ---------- */
+export const side = (): Color => S.mode === 'local' ? S.game.turn() : S.me;   // whose pieces the person at the screen may move
+export const canMove = () => S.viewPly === null && !S.over && (S.mode === 'local' || (S.mode === 'online' ? onlineCanMove() : S.ready && S.game.turn() === S.me));
+export const sqName = (r: number, c: number) => (S.flipped ? FILES[7 - c]! + (r + 1) : FILES[c]! + (8 - r)) as Square;
+export const sqEl = (s: string) => dom.board?.querySelector<HTMLElement>('[data-s="' + s + '"]') ?? null;
+/** The position after the first n moves (n < full.length). */
+export const posAt = (full: Move[], n: number) => new Chess(full[n]!.before);
+
+/** Re-render, then slide the move that was just played. */
+export function render(anim?: Anim) {
+  const len = S.game.history().length;
+  if (S.viewPly !== null && S.viewPly >= len) S.viewPly = null;
+  emit();
+  if (anim && mo('slide')) animateMove(anim);
+}
+/* slide the moved piece (and castling rook) from its old square; fade out a captured piece */
+function slide(from: string, to: string, ms: number) {
+  const a = sqEl(from), b = sqEl(to), pc = b?.querySelector<HTMLElement>('.pc:not(.ghost)'), gl = b?.querySelector<HTMLElement>('.glow');
+  if (!a || !b || !pc) return;
+  const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), dx = ra.left - rb.left, dy = ra.top - rb.top;
+  const opt: KeyframeAnimationOptions = { duration: ms, easing: 'cubic-bezier(.22,.8,.3,1)' };
+  pc.style.zIndex = '5';
+  pc.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(1.08)' }, { transform: 'translate(0,0) scale(1)' }], opt).onfinish = () => { pc.style.zIndex = ''; };
+  // the piece's light travels with it, flaring a little while it moves
+  gl?.animate([{ transform: 'translate(calc(-50% + ' + dx + 'px),calc(-50% + ' + dy + 'px)) scale(1.15)', opacity: 1 }, { transform: 'translate(-50%,-50%) scale(1)' }], opt);
+}
+function animateMove(m: Move) {
+  const dist = Math.hypot(FILES.indexOf(m.from[0]!) - FILES.indexOf(m.to[0]!), Number(m.from[1]) - Number(m.to[1]));
+  const ms = Math.round((170 + dist * 28) * 100 / S.cfg.speed);
+  if (m.captured && S.cfg.capfx) {
+    const at = m.isEnPassant() ? m.to[0]! + m.from[1]! : m.to, host = sqEl(at);
+    if (host) {
+      // added outside React: it only lives for the length of the animation
+      const g = document.createElement('span'); g.className = 'pc ghost ' + (m.color === 'w' ? 'b' : 'w'); g.textContent = glyph(m.captured);
+      host.appendChild(g);
+      g.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, offset: .55, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.55) rotate(-12deg)' }], { duration: ms + 160, easing: 'ease-in', fill: 'forwards' }).onfinish = () => g.remove();
+    }
+  }
+  slide(m.from, m.to, ms);
+  if (m.isKingsideCastle()) slide('h' + m.from[1], 'f' + m.from[1], ms + 60);
+  if (m.isQueensideCastle()) slide('a' + m.from[1], 'd' + m.from[1], ms + 60);
+  if (m.promotion) sqEl(m.to)?.querySelector('.pc:not(.ghost)')?.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.8) drop-shadow(0 0 8px gold)' }, { filter: 'brightness(1)' }], { duration: 500, delay: ms });
+}
+
+export function statusText(): string {
+  if (S.over) return S.overText;
+  const g = S.game, chk = g.inCheck() ? 'Check! ' : '';
+  return S.mode === 'online' ? onlineStatus() : S.mode === 'local' ? chk + cname(g.turn()) + ' to move'
+    : !S.ready ? (S.slowLoad ? 'Loading Stockfish (about 1 MB)…' : 'Loading engine…') : g.turn() === S.me ? chk + 'Your move' : 'Stockfish to move';
+}
+export function plateStat(c: Color, toMove: Color) {
+  if (S.over || S.viewPly !== null) return S.viewPly !== null && c === (S.flipped ? 'w' : 'b') ? 'reviewing' : '';
+  if (S.mode === 'ai' && c !== S.me && S.searching === 'move' && !S.stale) return 'thinking…';
+  if (toMove === c && S.game.inCheck()) return 'check';
+  return '';
+}
+export function plateName(c: Color) {
+  if (S.mode === 'ai') return c === S.me ? 'You' : 'Stockfish · ' + level(S.lvl).n;
+  const d = S.mode === 'online' ? net.game : null;
+  if (d?.[c]) return nm(d[c]) + (d.ranked ? ' (' + num(c === 'w' ? d.wr : d.br, ELO0) + ')' : '');
+  return cname(c);
+}
+export const undoOff = () => cur() === 0 || (S.mode === 'ai' && !S.ready);
+export const hintOff = () => S.over || !S.ready || S.viewPly !== null || (S.mode === 'ai' && S.game.turn() !== S.me);
+
+export function tryMove(from: Square, to: Square, animate: boolean) {
+  const ms = S.game.moves({ square: from, verbose: true }).filter(m => m.to === to);
+  if (!ms.length) return false;
+  if (ms.some(m => m.promotion)) { askPromo(from, to, animate); return true; }
+  const r = play(S.game, { from, to }); autoHide(); after(animate ? r : null); return true;
+}
+function askPromo(from: Square, to: Square, animate: boolean) {
+  S.pendingPromo = { from, to, animate };
+  openDlg({ kind: 'promo', title: 'Promote your pawn', desc: 'Choose the piece it becomes. Esc cancels the move.', color: side() });
+}
+let flipTimer = 0;
+function after(anim: Anim) {
+  if (S.mode === 'online' && !net.applying) { S.viewPly = null; S.sel = null; checkOver(); render(anim); void push(); return; }
+  S.viewPly = null; S.sel = null; S.hintMove = null; S.hintTxt = '';
+  checkOver(); render(anim);
+  if (S.mode === 'local' && S.autoFlip && !S.over) {
+    clearTimeout(flipTimer);
+    const want = S.game.turn() === 'b';
+    if (want !== S.flipped) flipTimer = window.setTimeout(() => turnBoard(want), mo('turnfx') ? 520 : 0);
+  }
+  if (S.mode === 'ai' && !S.over && S.game.turn() !== S.me) search('move');
+}
+function turnBoard(want: boolean) {
+  const fr = dom.board?.parentElement;
+  if (!mo('turnfx') || !fr) { S.flipped = want; render(); return; }
+  fr.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(90deg) scale(.92)' }], { duration: 180, easing: 'ease-in' }).onfinish = () => {
+    S.flipped = want; render();
+    fr.animate([{ transform: 'rotate(-90deg) scale(.92)' }, { transform: 'rotate(0)' }], { duration: 200, easing: 'ease-out' });
+  };
+}
+let overKey = '';
+function checkOver() {
+  let winner: Color | null = null, p: string;
+  const g = S.game, d = S.mode === 'online' ? net.game : null;
+  if (d?.result) {
+    if (d.result === 'aborted') { S.over = true; S.overText = 'Game aborted'; return; }
+    winner = d.result === '1-0' ? 'w' : d.result === '0-1' ? 'b' : null;
+    p = d.reason ? d.reason[0]!.toUpperCase() + d.reason.slice(1) : 'Game over';
+  } else if (g.isGameOver()) {
+    if (g.isCheckmate()) { winner = g.turn() === 'w' ? 'b' : 'w'; p = 'Checkmate'; }
+    else p = g.isStalemate() ? 'Stalemate' : g.isThreefoldRepetition() ? 'Threefold repetition' : g.isInsufficientMaterial() ? 'Insufficient material' : '50-move rule';
+  } else return;
+  S.over = true;
+  const t = !winner ? 'Draw' : S.mode === 'local' ? cname(winner) + ' wins!' : S.mode === 'online' ? (net.my ? (winner === net.my ? 'You win!' : 'You lost') : cname(winner) + ' wins')
+    : winner === S.me ? 'You win!' : 'Stockfish wins';
+  if (winner) S.evalCp = winner === 'w' ? 2000 : -2000;
+  S.overText = t + ' — ' + p.toLowerCase();
+  const key = S.mode + (net.gid ?? '') + ':' + g.history().length + t;
+  if (key === overKey) return; overKey = key;
+  let extra = '';
+  if (d) { const dl = ratingDelta(d); if (dl !== null) extra = ' · rating ' + (dl >= 0 ? '+' : '') + dl; }
+  const again: DlgAction = S.mode !== 'online' ? { v: 'new', label: 'Play again', pri: true }
+    : d && net.my && (d.kind === 'quick' || d.kind === 'ranked') ? { v: 'again', label: 'Play again', pri: true } : { v: 'menu', label: 'Back to menu', pri: true };
+  const desc = p + ' after ' + Math.ceil(g.history().length / 2) + ' moves' + extra;
+  setTimeout(() => { if (S.over && overKey === key) openDlg({ kind: 'over', title: t, desc, actions: [again, { v: 'review', label: 'Review game' }, { v: 'close', label: 'View board' }] }); }, 600);
+}
+let introPending = false;
+export function newGame() {
+  stopAll(); clearTimeout(flipTimer); S.game = new Chess(); S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.evalCp = 0;
+  S.me = S.mode === 'local' ? 'w' : S.choice === 'r' ? (Math.random() < .5 ? 'w' : 'b') : S.choice;
+  S.flipped = S.mode === 'ai' && S.me === 'b'; closeDlg(); S.hintTxt = '';
+  send('ucinewgame'); render();
+  if (mo('intro')) { if (dom.board) intro(); else introPending = true; }
+  if (S.mode === 'ai' && S.ready && S.me === 'b') search('move');
+}
+function intro() {
+  dom.board?.querySelectorAll('.pc').forEach((pc, i) => pc.animate([{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: (i % 16) * 18, easing: 'ease-out', fill: 'backwards' }));
+}
+/** The board mounted: play an intro that was asked for before it existed. */
+export function boardMounted() { if (introPending) { introPending = false; intro(); } }
+
+/* switch what you're playing. Only the New game dialog (and page load) call this, so a mode never changes by accident.
+   resume: when going online, reopen the online game you were last in. */
+export function setMode(m: Mode, resume = false) {
+  const was = S.mode; S.mode = m; save();
+  if (m !== 'online' && S.tab === 'online') S.tab = 'moves';
+  if (m === 'online') {
+    stopAll(); clearTimeout(flipTimer); if (was !== 'online') resetBoard(); S.hintTxt = '';
+    void netInit(); if (resume && net.ok && !net.gid && net.saved) openGame(net.saved);
+    emit(); return;
+  }
+  if (net.gid) { net.saved = net.gid; closeGame(true); }
+  if (net.queue) stopQueue(false);
+  newGame();
+}
+/* the mode button on the board and the card at the top of the menu say what you're playing */
+export function modeLabel() {
+  const d = net.game;
+  return S.mode === 'ai' ? 'vs Stockfish · ' + level(S.lvl).n : S.mode === 'local' ? 'Pass & play'
+    : net.queue ? 'Online · finding ' + (net.queue.kind === 'ranked' ? 'ranked' : 'quick') + ' game…'
+    : d ? 'Online · ' + (d.kind === 'ranked' ? 'Ranked' : d.kind === 'quick' ? 'Quick play' : d.name || 'Lobby') : 'Online';
+}
+
+/* ---------- online: quick play, ranked, lobbies (Firebase Anonymous Auth + Firestore) ---------- */
+const okUci = (x: unknown): x is string => typeof x === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(x);
+const uciOf = (m: Move) => m.from + m.to + (m.promotion ?? '');
+const fromUci = (x: string) => ({ from: x.slice(0, 2), to: x.slice(2, 4), promotion: x[4] });
+const idOk = (x: unknown): x is string => typeof x === 'string' && /^[A-Za-z0-9_\-.~:@+]{1,120}$/.test(x);
+export const num = (v: unknown, d: number): number => typeof v === 'number' && isFinite(v) ? v : d;
+const ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const newCode = () => Array.from({ length: 6 }, () => ALPH[Math.floor(Math.random() * ALPH.length)]).join('');
+export const nm = (id: string | null | undefined) => !id ? 'Open seat' : id === net.uid ? 'You' : (net.names[id] || 'Player');
+export const mmss = (ms: number) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const errCode = (e: unknown) => (e && typeof e === 'object' && 'code' in e && typeof e.code === 'string') ? e.code : '';
+export function oMsg(t: string) { net.msg = t; emit(); }
+function saveGid(id: string | null) { try { if (id) localStorage.setItem('sf-chess-game', id); else localStorage.removeItem('sf-chess-game'); } catch { /* storage blocked */ } }
+const dbOf = () => { if (!net.db || !net.uid) throw new Error('Not connected'); return { db: net.db, uid: net.uid }; };
+
+export async function needNames(ids: (string | null | undefined)[]) {
+  const miss = [...new Set(ids)].filter((i): i is string => idOk(i) && i !== net.uid && !(i in net.names));
+  const db = net.db;
+  if (!miss.length || !db) return;
+  miss.forEach(i => { net.names[i] = ''; });
+  await Promise.all(miss.map(async i => {
+    try { const s = await db.doc<PlayerDoc>('players/' + i).get(); const n = s.exists && s.data()?.name; net.names[i] = typeof n === 'string' ? n.slice(0, 24) : ''; } catch { /* keep "Player" */ }
+  }));
+  emit();
+}
+const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);
+export async function saveName(v: string) {
+  const name = cleanName(v);
+  if (!name) return oMsg('Enter a nickname (up to 24 characters).');
+  try {
+    const { db, uid } = dbOf();
+    await db.doc<PlayerDoc>('players/' + uid).set({ name, created: Date.now() }, { merge: true });
+    net.myName = name; net.renaming = false; net.msg = ''; emit();
+  } catch { oMsg('Could not save your nickname.'); }
+}
+
+export async function netInit() {
+  if (net.started) return; net.started = true; net.msg = 'Connecting…'; emit();
+  let cfg = FIREBASE_CONFIG;
+  if (new URLSearchParams(location.search).has('emulator') && !cfg.apiKey) cfg = { apiKey: 'demo-key', projectId: 'demo-chess', authDomain: 'localhost' };
+  if (!cfg.apiKey || !cfg.projectId) { net.msg = 'Online play is not set up yet: add your Firebase config to src/firebase-config.ts (see README).'; return emit(); }
+  let db: Db, uid: string;
+  try { const m = await import('./online-db'); ({ db, uid } = await m.connect(cfg)); net.uid = uid; }
+  catch (e) { net.started = false; net.msg = 'Could not connect to the game server' + (errCode(e) ? ' (' + errCode(e) + ')' : '') + '. Check your connection, then open Online again.'; return emit(); }
+  net.db = db;
+  net.ok = true; net.msg = '';
+  db.doc<PlayerDoc>('players/' + uid).onSnapshot(s => {
+    const n = s.exists && s.data()?.name; net.myName = typeof n === 'string' && n ? n : null; net.nameLoaded = true; emit();
+  }, () => { net.nameLoaded = true; emit(); });
+  db.collection<GameDoc>('games').where('result', '==', '').limit(150).onSnapshot(s => {
+    net.all = s.docs.filter(d => d.exists).map(d => d.data()).filter((d): d is GameDoc => !!d && idOk(d.id));
+    emit();
+  }, () => oMsg('Could not load games.'));
+  db.collection<RatingDoc>('ratings').orderBy('rating', 'desc').limit(15).onSnapshot(s => {
+    net.board = s.docs.filter(d => d.exists).map(d => d.data()).filter((d): d is RatingDoc => !!d && idOk(d.uid));
+    emit();
+  }, () => {});
+  db.doc<RatingDoc>('ratings/' + uid).onSnapshot(s => {
+    net.rating = s.exists ? s.data() ?? null : null; net.ratingLoaded = true;
+    if (net.game) void applyRating(net.game); emit();
+  }, () => { net.ratingLoaded = true; });
+  db.doc<QueueDoc>('queue/' + uid).onSnapshot(s => {
+    const q = s.exists ? s.data() : undefined;
+    if (q && idOk(q.game) && q.game !== net.gid) { stopQueue(true); openGame(q.game); }
+  }, () => {});
+  if (net.saved && S.mode === 'online') openGame(net.saved);
+  emit();
+}
+export const myRating = () => num(net.rating?.rating, ELO0);
+
+/* ----- matchmaking ----- */
+export async function joinQueue(kind: QueueKind) {
+  if (!net.ok || !net.canWrite || net.queue) return;
+  const { db, uid } = dbOf();
+  closeGame(); resetBoard();
+  net.queue = { kind, since: Date.now() }; net.msg = ''; emit();
+  try {
+    await db.doc<QueueDoc>('queue/' + uid).set({ uid, kind, rating: myRating(), joined: Date.now(), game: '' });
+  } catch (e) { net.queue = null; return oMsg('Could not join the queue' + (errCode(e) === 'permission-denied' ? ': permission denied (check the Firestore rules).' : '.')); }
+  net.qUnsub = db.collection<QueueDoc>('queue').where('kind', '==', kind).limit(100).onSnapshot(s => {
+    net.qList = s.docs.filter(d => d.exists).map(d => d.data()).filter((q): q is QueueDoc => !!q && idOk(q.uid)); emit(); void mmTick();
+  }, () => {});
+  net.qTimer = window.setInterval(() => {
+    if (net.queue) emit();
+    if (++net.tick % 4 === 0) void mmTick();
+  }, 1000);
+}
+export function stopQueue(_keepDoc: boolean) {
+  clearInterval(net.qTimer); net.qUnsub?.(); net.qUnsub = null; net.qList = [];
+  if (net.db && net.uid) net.db.doc('queue/' + net.uid).delete().catch(() => {});
+  net.queue = null; emit();
+}
+let mmBusy = false;
+async function mmTick() {
+  if (!net.queue || mmBusy) return;
+  const { db, uid } = dbOf();
+  const now = Date.now(), kind = net.queue.kind, mine = net.qList.find(q => q.uid === uid);
+  if (!mine || mine.game) return;
+  const wait = (now - net.queue.since) / 1000, win = kind === 'ranked' ? 100 + wait * 10 : Infinity, r0 = myRating();
+  const cands = net.qList.filter(q => q.uid !== uid && !q.game && now - num(q.joined, 0) < STALE_Q && Math.abs(num(q.rating, ELO0) - r0) <= win)
+    .sort((a, b) => num(a.joined, 0) - num(b.joined, 0));
+  const them = cands[0];
+  if (!them) return;
+  mmBusy = true;
+  try {
+    // Atomically: both queue entries still waiting → create the game and mark both entries.
+    // If the other player is paired by someone else at the same moment, Firestore retries/aborts the transaction.
+    const id = newCode();
+    const myQ = db.doc<QueueDoc>('queue/' + uid), theirQ = db.doc<QueueDoc>('queue/' + them.uid), gRef = db.doc<GameDoc>('games/' + id);
+    const paired = await db.transaction(async tx => {
+      const [a, b, g] = [await tx.get(myQ), await tx.get(theirQ), await tx.get(gRef)];
+      const A = a.data(), B = b.data();
+      if (!a.exists || !b.exists || g.exists || !net.queue || !A || !B) return false;
+      if (A.game || B.game || B.kind !== kind) return false;
+      const white = Math.random() < .5 ? uid : B.uid, black = white === uid ? B.uid : uid;
+      const rA = r0, rB = num(B.rating, ELO0), t = Date.now();
+      tx.set(gRef, {
+        id, kind, ranked: kind === 'ranked', w: white, b: black, wr: white === uid ? rA : rB, br: black === uid ? rA : rB,
+        moves: [], result: '', reason: '', draw: '', open: false, private: false, name: '', host: uid, created: t, updated: t, rated: {},
+      });
+      tx.update(theirQ, { game: id });
+      tx.update(myQ, { game: id });
+      return true;
+    });
+    if (paired) { stopQueue(false); if (net.gid !== id) openGame(id); }
+  } catch { /* try again on the next tick */ } finally { mmBusy = false; }
+}
+
+/* ----- lobbies ----- */
+export async function createLobby(opts: { name: string; color: string; priv: boolean }) {
+  if (!net.ok || !net.canWrite) return;
+  const { db, uid } = dbOf();
+  const name = opts.name.trim().slice(0, 40) || 'Casual game';
+  let c = opts.color; if (c === 'r') c = Math.random() < .5 ? 'w' : 'b';
+  const id = newCode(), t = Date.now();
+  try {
+    await db.doc<GameDoc>('games/' + id).set({
+      id, kind: 'lobby', ranked: false, w: c === 'w' ? uid : '', b: c === 'b' ? uid : '', wr: 0, br: 0,
+      moves: [], result: '', reason: '', draw: '', open: true, private: opts.priv, name, host: uid, created: t, updated: t, rated: {},
+    });
+    openGame(id);
+  } catch (e) { oMsg('Could not create the lobby' + (errCode(e) ? ' (' + errCode(e) + ').' : '.')); }
+}
+export async function joinGame(raw: string | undefined) {
+  const id = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!idOk(id)) return oMsg('Enter a 6-character game code.');
+  if (!net.ok) return;
+  const { db, uid } = dbOf();
+  const ref = db.doc<GameDoc>('games/' + id);
+  try {
+    // Take the empty seat atomically; a full or finished game opens for watching.
+    const found = await db.transaction(async tx => {
+      const s = await tx.get(ref), d = s.data();
+      if (!s.exists || !d) return false;
+      if (d.w === uid || d.b === uid || !d.open || d.result) return true;
+      const t = Date.now();
+      if (!d.w) tx.update(ref, { w: uid, open: false, updated: t });
+      else if (!d.b) tx.update(ref, { b: uid, open: false, updated: t });
+      return true;
+    });
+    if (!found) return oMsg('No game with code ' + id + '.');
+    openGame(id);
+  } catch { oMsg('Could not join that game.'); }
+}
+
+/* ----- an open game ----- */
+export function openGame(id: string) {
+  if (!idOk(id) || !net.ok || !net.db) return;
+  if (net.queue) stopQueue(false);
+  closeGame(true);
+  net.gid = id; net.first = true; net.msg = ''; saveGid(id);
+  resetBoard();
+  net.ref = net.db.doc<GameDoc>('games/' + id);
+  const loadTimer = setTimeout(() => { if (!net.game && net.gid === id) oMsg('Still loading this game…'); }, 10000);
+  net.unsubG = net.ref.onSnapshot(s => { clearTimeout(loadTimer); applyGame(s); }, () => { clearTimeout(loadTimer); oMsg('Lost the connection to this game.'); });
+  emit();
+}
+export function closeGame(keepSaved = false) {
+  net.unsubG?.(); net.unsubG = null;
+  net.ref = null; net.game = null; net.gid = null; net.my = null;
+  if (!keepSaved) saveGid(null);
+}
+export function resetBoard() {
+  S.game = new Chess(); S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.me = 'w'; S.flipped = false;
+  closeDlg(); render();
+}
+function applyGame(snap: Snap<GameDoc>) {
+  if (!snap.exists) { if (net.gid) { closeGame(); resetBoard(); oMsg('That game no longer exists.'); } return; }
+  const d = snap.data(); if (!d || d.id !== net.gid) return;
+  net.game = d;
+  net.my = d.w === net.uid ? 'w' : d.b === net.uid ? 'b' : null;
+  S.me = net.my ?? 'w';
+  if (net.first) { net.first = false; S.flipped = net.my === 'b'; }
+  void needNames([d.w, d.b]);
+  const mv = (Array.isArray(d.moves) ? d.moves : []).filter(okUci).slice(0, 1200);
+  const cur = S.game.history({ verbose: true }).map(uciOf);
+  net.applying = true;
+  try {
+    const same = mv.length === cur.length && mv.every((x, i) => x === cur[i]);
+    if (!same) {
+      let r: Move | null = null;
+      const lastUci = mv[mv.length - 1];
+      if (lastUci && mv.length === cur.length + 1 && cur.every((x, i) => x === mv[i])) r = play(S.game, fromUci(lastUci));
+      if (!r) { const g = new Chess(); for (const x of mv) if (!play(g, fromUci(x))) break; S.game = g; }
+      S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null;
+      checkOver(); render(r);
+    } else { checkOver(); emit(); }
+  } finally { net.applying = false; }
+  void applyRating(d);
+}
+async function push() {
+  const ref = net.ref;
+  if (!ref || !net.game) return;
+  const g = S.game, mv = g.history({ verbose: true }).map(uciOf);
+  let result: Result = '', reason = '';
+  if (g.isCheckmate()) { result = g.turn() === 'w' ? '0-1' : '1-0'; reason = 'checkmate'; }
+  else if (g.isStalemate()) { result = '1/2-1/2'; reason = 'stalemate'; }
+  else if (g.isThreefoldRepetition()) { result = '1/2-1/2'; reason = 'repetition'; }
+  else if (g.isInsufficientMaterial()) { result = '1/2-1/2'; reason = 'insufficient material'; }
+  else if (g.isDraw()) { result = '1/2-1/2'; reason = '50-move rule'; }
+  net.busy = true; emit();
+  try {
+    await ref.update({ moves: mv, result, reason, draw: '', updated: Date.now() });
+  } catch {
+    oMsg('Your move could not be saved. Reloading the game…');
+    ref.get().then(applyGame, () => {});
+  } finally { net.busy = false; emit(); }
+}
+export async function setResult(result: Result, reason: string) {
+  if (!net.ref) return;
+  try { await net.ref.update({ result, reason, draw: '', open: false, updated: Date.now() }); } catch { oMsg('Could not update the game.'); }
+}
+export async function setDraw(v: GameDoc['draw']) { if (!net.ref) return; try { await net.ref.update({ draw: v }); } catch { /* ignore */ } }
+export const winFor = (c: Color): Result => c === 'w' ? '1-0' : '0-1';
+export const other = (c: Color): Color => c === 'w' ? 'b' : 'w';
+export function ratingDelta(d: GameDoc): number | null {
+  if (!d.ranked || !net.my || !d.result || d.result === 'aborted') return null;
+  const mine = num(net.my === 'w' ? d.wr : d.br, ELO0), opp = num(net.my === 'w' ? d.br : d.wr, ELO0);
+  const s = d.result === '1/2-1/2' ? .5 : d.result === winFor(net.my) ? 1 : 0;
+  return Math.round(32 * (s - 1 / (1 + 10 ** ((opp - mine) / 400))));
+}
+async function applyRating(d: GameDoc) {
+  if (!net.ratingLoaded || !net.my || !net.ref) return;
+  const delta = ratingDelta(d);
+  if (delta === null || d.rated?.[net.my] || net.rated[d.id]) return;
+  net.rated[d.id] = true;
+  const s = d.result === '1/2-1/2' ? .5 : d.result === winFor(net.my) ? 1 : 0;
+  const cur = net.rating, { db, uid } = dbOf();
+  try {
+    await db.doc<RatingDoc>('ratings/' + uid).set({
+      uid, rating: num(cur?.rating, ELO0) + delta, games: num(cur?.games, 0) + 1,
+      wins: num(cur?.wins, 0) + (s === 1 ? 1 : 0), losses: num(cur?.losses, 0) + (s === 0 ? 1 : 0), draws: num(cur?.draws, 0) + (s === .5 ? 1 : 0), updated: Date.now(),
+    });
+    await net.ref.update({ ['rated.' + net.my]: true });   // dotted path: don't overwrite the other player's flag
+  } catch { net.rated[d.id] = false; }
+}
+const onlineCanMove = () => { const d = net.game; return !!(d && net.my && d.w && d.b && !d.result && S.game.turn() === net.my && !net.busy); };
+function onlineStatus() {
+  const d = net.game;
+  if (net.queue) return 'Finding an opponent…';
+  if (!d) return net.gid ? 'Loading game…' : 'Play online';
+  if (!d.w || !d.b) return 'Waiting for an opponent…';
+  const chk = S.game.inCheck() ? 'Check! ' : '';
+  if (!net.my) return chk + cname(S.game.turn()) + ' to move';
+  return S.game.turn() === net.my ? chk + 'Your move' : "Opponent's move";
+}
+export const moveCount = (g: GameDoc) => Array.isArray(g.moves) ? g.moves.length : 0;
+export const needsNick = () => !net.myName || net.renaming;
+export function resultText(d: GameDoc) {
+  if (d.result === 'aborted') return 'Game aborted';
+  const w = d.result === '1-0' ? 'w' : d.result === '0-1' ? 'b' : null;
+  return (w ? cname(w) + ' won' : 'Draw') + (d.reason ? ' by ' + d.reason : '');
+}
+export function lists() {
+  const now = Date.now();
+  const mine = net.all.filter(g => (g.w === net.uid || g.b === net.uid) && g.id !== net.gid);
+  const lobbies = net.all.filter(g => g.open && !g.private && g.kind === 'lobby' && now - num(g.created, 0) < 3 * 3600e3 && g.w !== net.uid && g.b !== net.uid);
+  const live = net.all.filter(g => !g.open && g.w && g.b && now - num(g.updated, 0) < 2 * 3600e3 && g.w !== net.uid && g.b !== net.uid).sort((a, b) => num(b.updated, 0) - num(a.updated, 0)).slice(0, 8);
+  return { mine, lobbies, live };
+}
+export function leaveGame() { closeGame(); resetBoard(); }
+export function playAgain(kind: QueueKind) { closeGame(); void joinQueue(kind); }
+export function cancelLobby() { net.ref?.delete().catch(() => {}); closeGame(); resetBoard(); }
+/* things that start or open a game from the New game dialog switch to online first */
+export function goOnline(key: string, fn: () => void) { guard(key, () => { closeNew(); if (S.mode !== 'online') setMode('online'); fn(); }); }
+export function setOsec(v: OnlineSection) { net.osec = v; emit(); }
+export function rename(v: boolean) { net.renaming = v; net.msg = ''; emit(); }
+setInterval(() => {
+  if (S.mode === 'online' && net.game && !net.game.result && !/INPUT|SELECT/.test(document.activeElement?.tagName ?? '')) emit();
+}, 15000);
+window.addEventListener('pagehide', () => { if (net.queue && net.db) net.db.doc('queue/' + net.uid).delete().catch(() => {}); });
+
+/* ---------- full screen ---------- */
+export const isFs = () => !!dom.stage && (document.fullscreenElement === dom.stage || document.webkitFullscreenElement === dom.stage || document.body.classList.contains('max'));
+function enterFs() {
+  const stage = dom.stage; if (!stage) return;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  const fallback = () => { document.body.classList.add('max'); emit(); };
+  try {
+    if (navigator.maxTouchPoints > 0) fallback();   // touch devices: fill the page instead (iPad Safari interrupts real full screen with prompts)
+    else if (stage.requestFullscreen) stage.requestFullscreen().then(emit, fallback);
+    else if (stage.webkitRequestFullscreen) { stage.webkitRequestFullscreen(); setTimeout(() => { if (!isFs()) fallback(); else emit(); }, 300); }
+    else fallback();
+  } catch { fallback(); }
+}
+export function exitFs() {
+  document.body.classList.remove('max');
+  try { if (document.fullscreenElement) void document.exitFullscreen(); else if (document.webkitFullscreenElement) document.webkitExitFullscreen?.(); } catch { /* not in full screen */ }
+  emit();
+}
+document.addEventListener('fullscreenchange', () => emit());
+document.addEventListener('webkitfullscreenchange', () => emit());
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('max')) exitFs(); });
+
+/* ---------- dialogs: promotion and game over share one dialog; its close parts carry the choice ---------- */
+function openDlg(d: Dlg) { S.dlg = d; S.dlgOpen = true; emit(); }
+function closeDlg() { if (S.dlgOpen) { S.dlgOpen = false; S.pendingPromo = null; } }
+export function onDlgChange(open: boolean, v: unknown) {
+  if (open) return;
+  const kind = S.dlgOpen ? S.dlg?.kind : null; S.dlgOpen = false;
+  if (kind === 'promo') {
+    const pp = S.pendingPromo; S.pendingPromo = null;
+    if (pp && typeof v === 'string' && 'qrbn'.includes(v || '-')) { const r = play(S.game, { from: pp.from, to: pp.to, promotion: v }); autoHide(); after(pp.animate ? r : null); } else render();
+  } else if (kind === 'over') {
+    if (v === 'new') setTimeout(newGame);
+    else if (v === 'again') { playAgain(net.game?.kind === 'ranked' ? 'ranked' : 'quick'); }
+    else if (v === 'menu') leaveGame();
+    else if (v === 'review') { goto(0); openMenu('moves'); }
+    else emit();
+  } else emit();
+}
+
+/* ---------- review ---------- */
+export function goto(n: number) {
+  const len = S.game.history().length, prev = S.viewPly ?? len;
+  n = Math.max(0, Math.min(len, n));
+  const full = S.game.history({ verbose: true });
+  S.viewPly = n >= len ? null : n; S.sel = null;
+  render(n === prev + 1 ? full[n - 1] : null);
+}
+export const cur = () => S.viewPly ?? S.game.history().length;
+const NAV_KEYS: Record<string, () => number> = { ArrowLeft: () => cur() - 1, ArrowRight: () => cur() + 1, Home: () => 0, End: () => Infinity };
+document.addEventListener('keydown', e => {
+  // ui-sdk controls (tabs, toolbar, sliders…) use the arrow keys themselves
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest?.('input,select,textarea,[data-slot],[contenteditable]')) return;
+  const to = NAV_KEYS[e.key];
+  if (to) { goto(to()); e.preventDefault(); }
+});
+export function copyPgn() {
+  const done = (t: string) => { S.pgnLabel = t; emit(); setTimeout(() => { S.pgnLabel = 'Copy PGN'; emit(); }, 1600); };
+  try { navigator.clipboard.writeText(S.game.pgn()).then(() => done('Copied'), () => done('Copy blocked')); } catch { done('Copy blocked'); }
+}
+
+/* ---------- mood presets, with colours you can override one by one ---------- */
+export const colOf = (k: ColorKey): string => { const c = S.cfg.colors[k]; return hexOk(c) ? c : THEMES[S.theme]![k]; };
+export function applyTheme(i: number) {
+  S.theme = THEMES[i] ? i : 0; const t = THEMES[S.theme]!, st = document.documentElement.style;
+  for (const [k, cssVar] of Object.entries(THEME_VARS)) st.setProperty('--' + cssVar, colOf(k as ColorKey));
+  const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]'); if (meta) meta.content = colOf('bg');
+  S.GX = buildGround(t);
+}
+export function pickMood(i: number) { if (i === S.theme) return; S.cfg.colors = {}; applyTheme(i); save(); emit(); }
+export function setColor(k: ColorKey, v: string | null) { if (v) S.cfg.colors[k] = v; else delete S.cfg.colors[k]; applyTheme(S.theme); emit(); }
+export function resetColors() { S.cfg.colors = {}; applyTheme(S.theme); save(); emit(); }
+export const isColor = (k: unknown): k is ColorKey => COLS.some(([c]) => c === k);
+
+/* ---------- look-and-feel settings: applied as body classes (on/off) and CSS variables (amounts) ---------- */
+const pct = (v: number) => (v / 100).toFixed(3);
+export function applyCfg() {
+  const b = document.body, st = document.documentElement.style, cfg = S.cfg;
+  for (const k of FLAG_KEYS) b.classList.toggle('no-' + k, !cfg[k]);
+  st.setProperty('--gxo', pct(cfg.gxAmt)); st.setProperty('--fogk', cfg.fogAmt + '%');
+  st.setProperty('--bscale', pct(cfg.bsize)); st.setProperty('--pscale', pct(cfg.psize));
+  st.setProperty('--glowk', pct(cfg.glowAmt)); st.setProperty('--glowsz', cfg.glowSize + '%'); st.setProperty('--glowsel', Math.round(cfg.glowSize * 1.38) + '%');
+  st.setProperty('--grain', pct(cfg.grainAmt)); st.setProperty('--vig', pct(cfg.vigAmt));
+  st.setProperty('--tiltk', pct(cfg.tiltAmt)); st.setProperty('--cornerop', pct(cfg.cornerOp));
+  if (!mo('tilt')) tiltTo(0, 0);
+}
+export const defaultFlag = (k: FlagKey) => DEFS.find(x => x.k === k)?.d ?? true;
+export const curPreset = () => (Object.keys(PRESETS) as PresetName[]).find(p => FLAG_KEYS.every(k => S.cfg[k] === (PRESETS[p][k] ?? defaultFlag(k))));
+export function applyPreset(p: PresetName) { for (const k of FLAG_KEYS) S.cfg[k] = PRESETS[p][k] ?? defaultFlag(k); applyCfg(); save(); emit(); }
+export function setFlag(k: FlagKey, v: boolean) { if (S.cfg[k] === v) return; S.cfg[k] = v; applyCfg(); save(); emit(); }
+export function setAmt(k: keyof Cfg, v: number) { if (S.cfg[k] === v) return; (S.cfg as Record<string, unknown>)[k] = v; applyCfg(); emit(); }
+export function resetAll() { S.cfg = defaultCfg(); applyTheme(0); applyCfg(); save(); emit(); }
+
+/* parallax: the board leans gently toward the pointer (or with the phone's tilt) */
+let tiltRaf = 0, tx = 0, ty = 0;
+function tiltTo(x: number, y: number) {
+  tx = Math.max(-1, Math.min(1, x)); ty = Math.max(-1, Math.min(1, y));
+  if (tiltRaf) return;
+  tiltRaf = requestAnimationFrame(() => { tiltRaf = 0; dom.tilt?.style.setProperty('--px', tx.toFixed(3)); dom.tilt?.style.setProperty('--py', ty.toFixed(3)); });
+}
+export let dragging = false;
+export const setDragging = (v: boolean) => { dragging = v; };
+const tiltOn = () => mo('tilt') && !dragging && !isFs();
+if (!reduceMotion) {
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    window.addEventListener('pointermove', e => {
+      if (!tiltOn() || !dom.tilt) return;
+      const r = dom.tilt.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      tiltTo((e.clientX - cx) / (r.width * .9), (e.clientY - cy) / (r.height * .9));
+    }, { passive: true });
+    document.documentElement.addEventListener('pointerleave', () => tiltTo(0, 0));
+  } else if ('DeviceOrientationEvent' in window && !('requestPermission' in DeviceOrientationEvent)) {
+    let base: number | null = null;   // iOS needs a permission prompt for motion; there we simply leave the board still
+    window.addEventListener('deviceorientation', e => {
+      if (e.beta === null || e.gamma === null || !tiltOn()) return;
+      base ??= e.beta;
+      base += (e.beta - base) * .01;   // slowly re-centre on however the phone is being held
+      tiltTo(e.gamma / 25, (e.beta - base) / 25);
+    }, { passive: true });
+  }
+}
+applyTheme(S.theme);
+applyCfg();
+
+/* ---------- New game dialog: pick an opponent and options; nothing changes until Start (or Quick play / Ranked / Join) ---------- */
+const inProgress = () => S.mode !== 'online' && S.game.history().length > 0 && !S.over;
+/* the first press of a button that would throw away a game in progress asks again */
+export function guard(key: string, fn: () => void) {
+  if (!S.cfg.confirm || !inProgress() || S.ng.sure === key) { fn(); return; }
+  S.ng.sure = key;
+  const n = S.game.history().length;
+  S.ng.warn = 'This ends your current ' + (S.mode === 'ai' ? 'game against Stockfish' : 'pass-and-play game') + ' (' + Math.ceil(n / 2) + (n > 2 ? ' moves' : ' move') + '). Press again to continue.';
+  emit();
+}
+export function ngSetMode(m: Mode) {
+  if (m === S.ng.mode) return;
+  S.ng.mode = m; S.ng.sure = ''; S.ng.warn = '';
+  if (m === 'online') void netInit();
+  emit();
+}
+/* fill the dialog from the current game; runs every time it opens, however it was opened */
+let ngPrepAt = 0;
+function prepNew(m?: Mode) {
+  S.ng = { mode: m ?? S.mode, side: S.choice, lvl: S.lvl, flip: S.autoFlip, sure: '', warn: '' };
+  if (S.ng.mode === 'online') void netInit();
+}
+/* open from code (palette, N key). The board and menu buttons use DialogTrigger instead, which is what
+   iOS Safari needs: a dialog opened from a plain button's click there never shows. */
+export function openNew(m?: Mode) {
+  prepNew(m); ngPrepAt = Date.now();
+  // from the palette: let it finish closing (and hand focus back) before the next dialog opens
+  if (S.cmdOpen) { S.cmdOpen = false; emit(); setTimeout(() => { S.newOpen = true; emit(); }, 260); }
+  else { S.newOpen = true; emit(); }
+}
+export function onNewChange(open: boolean) {
+  if (open && Date.now() - ngPrepAt > 800) prepNew();
+  S.newOpen = open;
+  if (!open && net.renaming) net.renaming = false;
+  emit();
+}
+export function closeNew() { if (S.newOpen) { S.newOpen = false; if (net.renaming) net.renaming = false; } }
+export function startNew() {
+  guard('start', () => {
+    S.choice = S.ng.side; S.autoFlip = S.ng.flip; setLevel(S.ng.lvl);
+    closeNew(); setMode(S.ng.mode); autoHide();
+  });
+}
+
+/* ---------- actions: shared by the menu, the corner buttons and the command palette ---------- */
+export const act = {
+  new: () => openNew(),
+  flip: () => { clearTimeout(flipTimer); turnBoard(!S.flipped); },
+  hint: () => { if (S.mode !== 'online' && !hintOff() && (S.mode === 'local' || S.game.turn() === S.me)) search('hint'); },
+  undo: () => {
+    if (S.mode === 'online' || undoOff()) return;
+    stopAll(); clearTimeout(flipTimer); S.over = false; S.viewPly = null; closeDlg();
+    S.game.undo(); if (S.mode === 'ai' && S.game.turn() !== S.me) S.game.undo();
+    S.sel = null; S.hintMove = null; S.hintTxt = '';
+    if (S.mode === 'local' && S.autoFlip) S.flipped = S.game.turn() === 'b';
+    render();
+    if (S.mode === 'ai' && S.game.turn() !== S.me) search('move');
+  },
+  fs: () => isFs() ? exitFs() : enterFs(),
+  pgn: () => copyPgn(),
+  settings: () => openSettings(),
+  first: () => goto(0), prev: () => goto(cur() - 1), next: () => goto(cur() + 1), last: () => goto(Infinity),
+};
+type ActKey = keyof typeof act;
+const isAct = (k: string): k is ActKey => k in act;
+/* strength only changes when a game starts from the dialog or from the palette (which applies it to the game in progress) */
+export function setLevel(v: unknown) {
+  S.lvl = Math.max(1, Math.min(10, Math.round(Number(v)) || 4));
+  if (!S.searching) applyLevel(); save(); emit();
+}
+export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+document.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'n' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if ((e.target as Element).closest?.('input,select,textarea,[contenteditable]')) return;
+  if (S.newOpen || S.cmdOpen || S.dlgOpen) return;
+  e.preventDefault(); openNew();
+});
+
+/* ---------- menu drawer: a side panel on wide screens, a bottom sheet on phones; closed until you open it ---------- */
+const narrow = matchMedia('(max-width: 700px)');
+S.narrow = narrow.matches;
+narrow.addEventListener('change', () => { S.narrow = narrow.matches; setMenu(false); });
+export function setMenu(v: boolean) { S.menuOpen = v; document.body.classList.toggle('menu-open', v); emit(); }
+export function openMenu(tab?: string) {
+  S.view = 'main';
+  if (tab) S.tab = tab;
+  setMenu(true);
+}
+export function openSettings(tab?: string) {
+  if (tab) S.setTab = tab;
+  S.view = 'settings';
+  setMenu(true);
+}
+export function showView(v: 'main' | 'settings') { S.view = v; emit(); }
+/* auto-hide: your own move, a tap on the empty space around the board, or starting a game closes the menu */
+export function autoHide() { if (S.cfg.autohide && S.menuOpen) setMenu(false); }
+
+/* ---------- command palette (ui-sdk Command in a Dialog, Ctrl/⌘+K) ---------- */
+type CmdItem = { value: string; label: string; disabled?: boolean; keywords?: string[]; items?: CmdItem[] };
+type CmdGroup = { type: 'group'; label: string; items: CmdItem[] };
+export function commands(): CmdGroup[] {
+  const online = S.mode === 'online', n = S.game.history().length;
+  const pick = (on: boolean, v: string, label: string): CmdItem => ({ value: v, label: (on ? '● ' : '○ ') + label });
+  return [
+    { type: 'group', label: 'Game', items: [
+      { value: 'new', label: 'New game…', keywords: ['mode', 'start', 'restart'] },
+      { value: 'undo', label: 'Take back move', disabled: online || undoOff() },
+      { value: 'hint', label: 'Hint: ask Stockfish', disabled: online || hintOff() },
+      { value: 'flip', label: 'Flip board', keywords: ['rotate', 'turn'] },
+      { value: 'fs', label: isFs() ? 'Exit full screen' : 'Full screen', keywords: ['fullscreen', 'maximise', 'maximize'] },
+      { value: 'pgn', label: 'Copy PGN', disabled: !n, keywords: ['export', 'clipboard'] }] },
+    { type: 'group', label: 'Review', items: [
+      { value: 'first', label: 'Go to first position', disabled: !n },
+      { value: 'prev', label: 'Previous move', disabled: cur() === 0 },
+      { value: 'next', label: 'Next move', disabled: S.viewPly === null },
+      { value: 'last', label: 'Go to current position', disabled: S.viewPly === null }] },
+    { type: 'group', label: 'Play', items: [
+      { value: 'mode', label: 'Switch mode…', keywords: ['online', 'two players', 'pass and play', 'stockfish', 'game mode'], items: [
+        pick(S.mode === 'ai', 'mode:ai', 'vs Stockfish'), pick(S.mode === 'local', 'mode:local', 'Pass & play'), pick(online, 'mode:online', 'Online')] },
+      { value: 'lvl', label: 'Stockfish strength…', keywords: ['level', 'difficulty', 'elo'], disabled: S.mode !== 'ai', items: LEVELS.map((L, i) => pick(S.lvl === i + 1, 'lvl:' + (i + 1), (i + 1) + ' · ' + L.n)) }] },
+    { type: 'group', label: 'Look', items: [
+      { value: 'mood', label: 'Mood…', keywords: ['theme', 'colours', 'colors'], items: THEMES.map((t, i) => pick(S.theme === i, 'mood:' + i, t.n)) },
+      { value: 'preset', label: 'Quick look…', keywords: ['effects', 'performance', 'lite', 'minimal', 'full'], items: ([['full', 'Full'], ['lite', 'Lite'], ['minimal', 'Minimal']] as const).map(([v, l]) => ({ value: 'preset:' + v, label: l })) },
+      { value: 'toggle', label: 'Turn an effect on or off…', keywords: ['settings', 'toggle', 'switch'], items: DEFS.flatMap(x => isFlag(x.k) ? [pick(S.cfg[x.k], 'toggle:' + x.k, x.t ?? x.k)] : []) },
+      { value: 'settings', label: 'Open settings', keywords: ['preferences', 'options', 'customise', 'customize'] }] },
+    { type: 'group', label: 'Panel', items: [{ value: 'tab:moves', label: 'Show moves' }, ...(online ? [{ value: 'tab:online', label: 'Show online games, lobbies and leaderboard' }] : [])] },
+  ];
+}
+export const commandData = (): CommandData => commands();
+const asMode = (v: string | null | undefined): Mode | null => v === 'ai' || v === 'local' || v === 'online' ? v : null;
+/** Run a palette command; true when the palette should close. */
+export function runCmd(v: string): boolean {
+  const [k = '', arg] = v.split(':');
+  if (isAct(k) && !arg) { act[k](); return k !== 'new'; }
+  if (!arg) return false;
+  if (k === 'mode') { const m = asMode(arg); if (m) openNew(m); return false; }
+  else if (k === 'lvl') setLevel(arg);
+  else if (k === 'mood') { S.cfg.colors = {}; applyTheme(Number(arg)); save(); emit(); }
+  else if (k === 'preset') { if (isPreset(arg)) applyPreset(arg); }
+  else if (k === 'toggle') { if (isFlag(arg)) setFlag(arg, !S.cfg[arg]); }
+  else if (k === 'tab') openMenu(arg);
+  else return false;
+  return true;
+}
+export function setCmdOpen(v: boolean) {
+  if (v) { S.cmdPages = []; S.cmdQuery = ''; }
+  S.cmdOpen = v; emit();
+}
+// the palette's trigger lives in the menu, which is usually closed, so Ctrl/⌘+K is bound here
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+  e.preventDefault();
+  setCmdOpen(!S.cmdOpen);
+});
+export function cmdCrumb() {
+  const top = S.cmdPages[S.cmdPages.length - 1], it = commands().flatMap(g => g.items).find(x => x.value === top);
+  return it ? '> ' + it.label.replace('…', '') + ' >' : '>';
+}
+
+setMode(S.mode, true);

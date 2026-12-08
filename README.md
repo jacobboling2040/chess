@@ -6,25 +6,30 @@ Play chess in the browser: against Stockfish, with two players on one device, or
 
 ## Files
 
-TypeScript, built with [Vite](https://vite.dev). Dependencies come from npm.
+React and TypeScript, built with [Vite](https://vite.dev). Dependencies come from npm.
 
 | Path | What it is |
 |---|---|
 | `index.html` | The page (Vite entry) |
-| `src/main.ts` | Entry: loads the ui-sdk elements, then the app |
-| `src/app.ts` | The game: board, review, themes, command palette and the online module |
+| `src/main.tsx` | Entry: mounts the React app |
+| `src/store.ts` | The game state and logic: board, engine, review, themes, settings, command palette and the online module. Components read it and re-render when it changes |
+| `src/App.tsx` | The page: board, corner buttons, menu and dialogs |
+| `src/Board.tsx` | The board, player plates and eval bar, with click and drag input |
+| `src/Menu.tsx` | The menu drawer: the game view (moves, review) and the settings view |
+| `src/Dialogs.tsx` | The New game dialog, the command palette, and the promotion / game-over dialog |
+| `src/Online.tsx` | The online panels: your game, nickname, games, lobbies and leaderboard |
 | `src/engine.ts` | Starts Stockfish in a Web Worker, with a small built-in engine as the fallback |
 | `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone picks Online in the New game dialog |
 | `src/firebase-config.ts` | Your Firebase web config |
 | `src/settings.ts` | The look-and-feel settings (every switch and slider), presets and colour overrides |
-| `src/levels.ts`, `src/themes.ts`, `src/types.ts`, `src/dom.ts` | Strength presets, mood presets, Firestore document types, DOM helpers |
+| `src/levels.ts`, `src/themes.ts`, `src/types.ts`, `src/icons.tsx`, `src/controllers.ts` | Strength presets, mood presets, Firestore document types, icons, ui-sdk controllers |
 | `src/style.css` | Styles |
 | `public/stockfish.asm.js` | Stockfish 10, the asm.js build. It runs in a Web Worker (GPLv3, see `public/stockfish.COPYING`) |
 | `firestore.rules` | Firestore security rules |
 | `firebase.json` | Firebase CLI config for deploying the rules and running the local emulator |
 | `.github/workflows/deploy.yml` | Builds the site and deploys it to GitHub Pages on every push to `main` |
 
-Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [firebase](https://www.npmjs.com/package/firebase) (online play), [@ui-sdk/web](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
+Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [firebase](https://www.npmjs.com/package/firebase) (online play), [React](https://react.dev), [@ui-sdk/react](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
 
 vs Stockfish and Pass & play work with no setup. Online play needs a Firebase project.
 

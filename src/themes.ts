@@ -29,8 +29,7 @@ export const THEME_VARS = {
 
 const FILES = 'abcdefgh';
 
-/** A sparse, fixed scatter of ground glyphs per square, seeded by square name so it never shimmers between renders.
-    Values are HTML-escaped and ready to drop into markup. */
+/** A sparse, fixed scatter of ground glyphs per square, seeded by square name so it never shimmers between renders. */
 export function buildGround(t: Theme): Partial<Record<Square, string>> {
   const gx: Partial<Record<Square, string>> = {};
   for (let c = 0; c < 8; c++) for (let r = 1; r <= 8; r++) {
@@ -40,7 +39,7 @@ export function buildGround(t: Theme): Partial<Record<Square, string>> {
     const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296;
     const cells: string[] = Array(12).fill(' '), n = 1 + Math.floor(rnd() * 3);
     for (let i = 0; i < n; i++) cells[Math.floor(rnd() * 12)] = t.gx[Math.floor(rnd() * t.gx.length)]!;
-    gx[s] = [0, 4, 8].map(i => cells.slice(i, i + 4).join('')).join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    gx[s] = [0, 4, 8].map(i => cells.slice(i, i + 4).join('')).join('\n');
   }
   return gx;
 }
