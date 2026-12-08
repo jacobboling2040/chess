@@ -1,0 +1,1 @@
+import{r as e,t}from"./chunks/DPEn5GEU.js";t();export{e as createMenubarController};

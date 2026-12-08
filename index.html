@@ -11,83 +11,175 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Silkscreen&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<script type="module" src="vendor/ui-sdk/web.js"></script>
 </head>
 <body>
-<div class="band">
-  <h1>Chess</h1>
-  <p class="sub" id="sub">Click or drag a piece to move.</p>
-  <div class="wrap">
-    <div class="stage" id="stage">
-      <div class="fsbar fsonly"><span class="fsstat"><span class="dot" id="fsdot"></span><span id="fsstatus"></span></span><button id="fsexit">Exit full screen</button></div>
+<h1 class="vh">Chess</h1>
+<main class="stage" id="stage">
+  <div class="fsbar fsonly"><span class="fsstat"><span class="dot" id="fsdot"></span><span id="fsstatus"></span></span><ui-button><button id="fsexit">Exit full screen</button></ui-button></div>
+  <div class="boardcol">
+    <div class="plate" id="plateTop"><span class="pdot"></span><span class="pname"></span><span class="pstat"></span><span class="pcaps"></span><span class="padv"></span></div>
+    <div class="boardrow">
       <div class="evalbar" id="evalbar" title="Engine evaluation"><i id="evalfill"></i></div>
       <div class="tilt" id="tilt">
-        <div class="frame" style="position:relative">
+        <div class="frame">
           <div id="board" role="grid" aria-label="Chess board"></div>
-          <div class="modal" id="modal"><div class="card" id="card"></div></div>
         </div>
       </div>
     </div>
-    <aside class="panel">
-      <div>
-        <div class="status"><span class="dot" id="turndot"></span><span id="status">Loading engine…</span></div>
-        <div class="think" id="think"></div>
-      </div>
-      <div class="seg wide" id="mode" role="group" aria-label="Game mode">
-        <button data-m="ai" aria-pressed="true">vs Stockfish</button>
-        <button data-m="local" aria-pressed="false">Two players</button>
-        <button data-m="online" aria-pressed="false">Online</button>
-      </div>
-      <div id="onlineopts" hidden><div id="online" class="online"></div></div>
-      <div id="localopts" hidden>
-        <label class="cbx"><input type="checkbox" id="autoflip"> Turn the board for each player</label>
-      </div>
-      <div id="aiopts" style="display:grid;gap:16px">
-      <div class="row">
-        <label>You play</label>
-        <div class="seg" id="side">
-          <button data-c="w" aria-pressed="true">White</button>
-          <button data-c="b" aria-pressed="false">Black</button>
-          <button data-c="r" aria-pressed="false">Random</button>
-        </div>
-      </div>
-      <div class="lvl">
-        <label for="level">Strength: <b id="lvlname"></b></label>
-        <input type="range" id="level" min="1" max="10" value="4">
-      </div>
-      </div>
-      <div class="row">
-        <button class="pri" id="newg">New game</button>
-        <button id="undo">Take back</button>
-        <button id="hintb">Hint</button>
-        <button id="flip">Flip</button>
-        <button id="fs" aria-label="Full screen board"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="vertical-align:-2px;margin-right:6px"><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"/></svg>Full screen</button>
-      </div>
-      <div class="hint" id="hinttxt"></div>
-      <div class="hint" id="engname"></div>
-      <div class="hint" id="err" style="overflow-wrap:anywhere"></div>
-      <div>
-        <div class="caps" id="capsTop" aria-label="Pieces you captured"></div>
-        <div class="caps" id="capsBot" aria-label="Pieces Stockfish captured"></div>
-      </div>
-      <div class="nav" role="group" aria-label="Review moves">
-        <button id="nfirst" aria-label="First position">|◀</button><button id="nprev" aria-label="Previous move">◀</button><button id="nnext" aria-label="Next move">▶</button><button id="nlast" aria-label="Current position">▶|</button><button id="pgn">Copy PGN</button>
-      </div>
-      <div class="revnote" id="revnote"></div>
-      <div class="moves" id="moves"></div>
-      <div>
-        <label>Mood</label>
-        <div class="themes" id="themes" role="group" aria-label="Mood"></div>
-      </div>
-      <div class="row">
-        <label>Effects</label>
-        <div class="seg" id="fx" role="group" aria-label="Effects">
-          <button data-fx="full" aria-pressed="true">Full</button>
-          <button data-fx="lite" aria-pressed="false">Lite</button>
-        </div>
-      </div>
-    </aside>
+    <div class="plate" id="plateBot"><span class="pdot"></span><span class="pname"></span><span class="pstat"></span><span class="pcaps"></span><span class="padv"></span></div>
   </div>
+</main>
+
+<div class="corner">
+  <ui-drawer-trigger for="menu"><button class="iconbtn" id="menubtn" aria-label="Open menu"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button></ui-drawer-trigger>
 </div>
+
+<ui-drawer id="menu" side="right" modal="false">
+  <ui-drawer-content hidden keep-mounted class="sheet">
+    <ui-drawer-handle class="handle"><button aria-label="Resize menu"></button></ui-drawer-handle>
+    <div class="sheethead">
+      <ui-drawer-title>Chess</ui-drawer-title>
+      <ui-dialog-trigger for="cmdk"><button class="cmdbtn" id="cmdbtn" aria-keyshortcuts="Control+K">Commands <ui-dialog-shortcut class="kbd" shortcut="mod+k"></ui-dialog-shortcut></button></ui-dialog-trigger>
+      <ui-drawer-close><button class="iconbtn" aria-label="Close menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></ui-drawer-close>
+    </div>
+    <div class="statusbox" aria-live="polite">
+      <div class="status"><span class="dot" id="turndot"></span><span id="status">Loading engine…</span></div>
+      <div class="think" id="think"></div>
+      <div class="hint" id="hinttxt"></div>
+      <div class="hint err" id="err"></div>
+    </div>
+    <ui-toolbar class="bar" aria-label="Board controls">
+          <ui-toolbar-button id="tbnew"><ui-tooltip-trigger for="tbtip" payload="New game"><button id="newg2" aria-label="New game"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+          <ui-toolbar-button id="tbundo"><ui-tooltip-trigger for="tbtip" payload="Take back"><button id="undo" aria-label="Take back"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 3L2 6l3 3M2 6h8a4 4 0 010 8H6"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+          <ui-toolbar-button id="tbhint"><ui-tooltip-trigger for="tbtip" payload="Hint: ask Stockfish"><button id="hintb" aria-label="Hint"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 10.5a4.5 4.5 0 116 0V12H5zM6 15h4"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+          <ui-toolbar-button><ui-tooltip-trigger for="tbtip" payload="Flip board"><button id="flip" aria-label="Flip board"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 2v12M2 11l3 3 3-3M11 14V2M8 5l3-3 3 3"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+          <ui-toolbar-separator></ui-toolbar-separator>
+          <ui-toolbar-button id="tbfirst"><ui-tooltip-trigger for="tbtip" payload="First position (Home)"><button id="nfirst" aria-label="First position"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M3 3v10M13 3L6 8l7 5z"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+          <ui-toolbar-button id="tbprev"><ui-tooltip-trigger for="tbtip" payload="Previous move (←)"><button id="nprev" aria-label="Previous move"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M11 3L5 8l6 5"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+          <ui-toolbar-button id="tbnext"><ui-tooltip-trigger for="tbtip" payload="Next move (→)"><button id="nnext" aria-label="Next move"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 3l6 5-6 5"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+          <ui-toolbar-button id="tblast"><ui-tooltip-trigger for="tbtip" payload="Current position (End)"><button id="nlast" aria-label="Current position"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M13 3v10M3 3l7 5-7 5z"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+          <ui-toolbar-separator></ui-toolbar-separator>
+          <ui-toolbar-button><ui-tooltip-trigger for="tbtip" payload="Full screen"><button id="fs" aria-label="Full screen"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+        </ui-toolbar>
+    <ui-tabs id="tabs" default-value="play">
+        <ui-tabs-list aria-label="Panel">
+          <ui-tabs-indicator></ui-tabs-indicator>
+          <ui-tabs-tab value="play"><button type="button">Play</button></ui-tabs-tab>
+          <ui-tabs-tab value="moves"><button type="button">Moves <span class="count" id="movecount"></span></button></ui-tabs-tab>
+          <ui-tabs-tab value="online"><button type="button">Online</button></ui-tabs-tab>
+          <ui-tabs-tab value="settings"><button type="button">Settings</button></ui-tabs-tab>
+        </ui-tabs-list>
+
+        <ui-tabs-panel value="play" keep-mounted>
+          <ui-field>
+            <ui-field-label>Game mode</ui-field-label>
+            <ui-segmented-control id="mode" default-value="ai" class="seg3">
+              <ui-segmented-control-indicator></ui-segmented-control-indicator>
+              <ui-segmented-control-item value="ai">vs Stockfish</ui-segmented-control-item>
+              <ui-segmented-control-item value="local">Two players</ui-segmented-control-item>
+              <ui-segmented-control-item value="online">Online</ui-segmented-control-item>
+            </ui-segmented-control>
+          </ui-field>
+          <div id="aiopts" class="stack">
+            <ui-field>
+              <ui-field-label>You play</ui-field-label>
+              <ui-segmented-control id="side" default-value="w" class="seg3">
+                <ui-segmented-control-indicator></ui-segmented-control-indicator>
+                <ui-segmented-control-item value="w">White</ui-segmented-control-item>
+                <ui-segmented-control-item value="b">Black</ui-segmented-control-item>
+                <ui-segmented-control-item value="r">Random</ui-segmented-control-item>
+              </ui-segmented-control>
+            </ui-field>
+            <ui-field>
+              <div class="lvlhead"><ui-field-label>Strength</ui-field-label><b id="lvlname" aria-hidden="true"></b></div>
+              <ui-slider id="level" min="1" max="10" default-value="4">
+                <ui-slider-control><ui-slider-track><ui-slider-indicator></ui-slider-indicator><ui-slider-thumb></ui-slider-thumb></ui-slider-track></ui-slider-control>
+              </ui-slider>
+              <div class="ticks" aria-hidden="true"><span>Beginner</span><span>Full strength</span></div>
+            </ui-field>
+          </div>
+          <div id="localopts" class="stack" hidden>
+            <label class="swrow"><ui-switch id="autoflip"><ui-switch-thumb></ui-switch-thumb></ui-switch>Turn the board for each player</label>
+          </div>
+          <p id="playonline" class="mute" hidden>You're playing online. Find, create and join games in the Online tab.</p>
+          <ui-button id="newgwrap"><button class="pri wide" id="newg">Start a new game</button></ui-button>
+        </ui-tabs-panel>
+
+        <ui-tabs-panel value="moves" keep-mounted>
+          <div class="moves" id="moves"></div>
+          <div class="revnote" id="revnote"></div>
+          <ui-button><button id="pgn">Copy PGN</button></ui-button>
+        </ui-tabs-panel>
+
+        <ui-tabs-panel value="online" keep-mounted>
+          <div id="onlinegate" class="stack">
+            <p class="mute">Quick play, ranked games with ratings, and lobbies with friends who can open this page.</p>
+            <ui-button><button class="pri wide" id="goonline">Go online</button></ui-button>
+          </div>
+          <div id="online" class="online" hidden></div>
+        </ui-tabs-panel>
+
+        <ui-tabs-panel value="settings" keep-mounted>
+          <ui-field>
+            <ui-field-label>Mood</ui-field-label>
+            <ui-segmented-control id="themes" class="moods"></ui-segmented-control>
+          </ui-field>
+          <ui-field>
+            <ui-field-label>Effects</ui-field-label>
+            <ui-segmented-control id="fx" default-value="full" class="seg2">
+              <ui-segmented-control-indicator></ui-segmented-control-indicator>
+              <ui-segmented-control-item value="full">Full</ui-segmented-control-item>
+              <ui-segmented-control-item value="lite">Lite</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-field-description>Lite turns off the piece lights, board lean and grain. Use it on slower phones.</ui-field-description>
+          </ui-field>
+          <div class="keys">
+            <h3>Shortcuts</h3>
+            <dl>
+              <dt><kbd id="kbdcmd">Ctrl K</kbd></dt><dd>Command palette</dd>
+              <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step through moves</dd>
+              <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start / current position</dd>
+            </dl>
+          </div>
+          <p class="hint" id="engname"></p>
+        </ui-tabs-panel>
+      </ui-tabs>
+    <ui-tooltip id="tbtip" aria-label="Board control hint"><ui-tooltip-content id="tbtipc" side="bottom" side-offset="8"></ui-tooltip-content></ui-tooltip>
+  </ui-drawer-content>
+</ui-drawer>
+
+<ui-dialog id="cmdk">
+  <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+      <ui-dialog-content hidden class="palette">
+        <ui-dialog-title class="vh">Command palette</ui-dialog-title>
+        <ui-command id="cmd" loop>
+          <div class="cmdhead"><span class="cmdcrumb" id="cmdcrumb" aria-hidden="true">&gt;</span>
+            <ui-command-input><input aria-label="Search commands" placeholder="Type a command…" autocomplete="off" spellcheck="false"></ui-command-input>
+          </div>
+          <ui-command-empty>No matching command.</ui-command-empty>
+          <template>
+            <ui-command-list>
+              <ui-command-group>
+                <ui-command-group-label></ui-command-group-label>
+                <ui-command-item><ui-command-item-text></ui-command-item-text><ui-command-shortcut></ui-command-shortcut></ui-command-item>
+              </ui-command-group>
+              <ui-command-separator></ui-command-separator>
+            </ui-command-list>
+          </template>
+        </ui-command>
+        <p class="cmdfoot" aria-hidden="true"><span>↑↓ choose</span><span>↵ run</span><span>⌫ back</span><span>esc close</span></p>
+      </ui-dialog-content>
+</ui-dialog>
+
+<ui-dialog id="dlg">
+  <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+  <ui-dialog-content hidden class="card">
+    <ui-dialog-title id="dlgtitle"></ui-dialog-title>
+    <ui-dialog-description id="dlgdesc"></ui-dialog-description>
+    <div id="dlgbody"></div>
+  </ui-dialog-content>
+</ui-dialog>
 <script src="vendor/chess.js"></script>
 <script src="js/firebase-config.js"></script>
 <script src="js/app.js"></script>
