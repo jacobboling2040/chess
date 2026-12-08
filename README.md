@@ -14,8 +14,9 @@ TypeScript, built with [Vite](https://vite.dev). Dependencies come from npm.
 | `src/main.ts` | Entry: loads the ui-sdk elements, then the app |
 | `src/app.ts` | The game: board, review, themes, command palette and the online module |
 | `src/engine.ts` | Starts Stockfish in a Web Worker, with a small built-in engine as the fallback |
-| `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone opens the Online tab |
+| `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone picks Online in the New game dialog |
 | `src/firebase-config.ts` | Your Firebase web config |
+| `src/settings.ts` | The look-and-feel settings (every switch and slider), presets and colour overrides |
 | `src/levels.ts`, `src/themes.ts`, `src/types.ts`, `src/dom.ts` | Strength presets, mood presets, Firestore document types, DOM helpers |
 | `src/style.css` | Styles |
 | `public/stockfish.asm.js` | Stockfish 10, the asm.js build. It runs in a Web Worker (GPLv3, see `public/stockfish.COPYING`) |
@@ -25,7 +26,14 @@ TypeScript, built with [Vite](https://vite.dev). Dependencies come from npm.
 
 Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [firebase](https://www.npmjs.com/package/firebase) (online play), [@ui-sdk/web](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
 
-vs Stockfish and Two players work with no setup. Online play needs a Firebase project.
+vs Stockfish and Pass & play work with no setup. Online play needs a Firebase project.
+
+## Using it
+
+- **The mode button** (top right, also the **N** key) opens **New game**: pick Stockfish, Pass & play or Online and its options. Nothing changes until you press **Start game**, and it asks before throwing away a game in progress. Quick play and Ranked start straight from the dialog's Online pane.
+- **☰** opens the menu: what you're playing, Take back / Hint, the move list, and (when online) your games, lobbies and the leaderboard. It hides again when you move or tap beside the board.
+- **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
+- **Ctrl/⌘ K** opens the command palette.
 
 ## 1. Set up Firebase (free Spark plan)
 
@@ -58,6 +66,8 @@ npm run typecheck    # tsc --noEmit
 npm run build        # typecheck + production build into dist/
 npm run preview      # serve dist/
 ```
+
+Online play against the real project fails on localhost unless `localhost` is an authorized domain (step 6) and the API key allows it.
 
 ### Test online play without a real project
 

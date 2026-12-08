@@ -30,113 +30,123 @@
   </div>
 </main>
 
-<div class="corner">
-  <ui-drawer-trigger for="menu"><button class="iconbtn" id="menubtn" aria-label="Open menu"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button></ui-drawer-trigger>
+<div class="corner" id="corner">
+  <button class="modechip" id="modechip" aria-haspopup="dialog" title="New game or change mode (N)"><span class="mdot" aria-hidden="true"></span><span id="modetxt">vs Stockfish</span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></button>
+  <button class="iconbtn" id="flip" aria-label="Flip board" title="Flip board"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 2v12M2 11l3 3 3-3M11 14V2M8 5l3-3 3 3"/></svg></button>
+  <button class="iconbtn" id="fs" aria-label="Full screen" title="Full screen"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"/></svg></button>
+  <ui-drawer-trigger for="menu"><button class="iconbtn" id="menubtn" aria-label="Open menu" title="Menu"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button></ui-drawer-trigger>
 </div>
 
 <ui-drawer id="menu" side="right" modal="false">
   <ui-drawer-content hidden keep-mounted class="sheet">
     <ui-drawer-handle class="handle"><button aria-label="Resize menu"></button></ui-drawer-handle>
-    <div class="sheethead">
-      <ui-drawer-title>Chess</ui-drawer-title>
-      <ui-dialog-trigger for="cmdk"><button class="cmdbtn" id="cmdbtn" aria-keyshortcuts="Control+K">Commands <ui-dialog-shortcut class="kbd" shortcut="mod+k"></ui-dialog-shortcut></button></ui-dialog-trigger>
-      <ui-drawer-close><button class="iconbtn" aria-label="Close menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></ui-drawer-close>
-    </div>
-    <div class="statusbox" aria-live="polite">
-      <div class="status"><span class="dot" id="turndot"></span><span id="status">Loading engine…</span></div>
-      <div class="think" id="think"></div>
-      <div class="hint" id="hinttxt"></div>
-      <div class="hint err" id="err"></div>
-    </div>
-    <ui-toolbar class="bar" aria-label="Board controls">
-          <ui-toolbar-button id="tbnew"><ui-tooltip-trigger for="tbtip" payload="New game"><button id="newg2" aria-label="New game"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-          <ui-toolbar-button id="tbundo"><ui-tooltip-trigger for="tbtip" payload="Take back"><button id="undo" aria-label="Take back"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 3L2 6l3 3M2 6h8a4 4 0 010 8H6"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-          <ui-toolbar-button id="tbhint"><ui-tooltip-trigger for="tbtip" payload="Hint: ask Stockfish"><button id="hintb" aria-label="Hint"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 10.5a4.5 4.5 0 116 0V12H5zM6 15h4"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-          <ui-toolbar-button><ui-tooltip-trigger for="tbtip" payload="Flip board"><button id="flip" aria-label="Flip board"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 2v12M2 11l3 3 3-3M11 14V2M8 5l3-3 3 3"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-          <ui-toolbar-separator></ui-toolbar-separator>
-          <ui-toolbar-button id="tbfirst"><ui-tooltip-trigger for="tbtip" payload="First position (Home)"><button id="nfirst" aria-label="First position"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M3 3v10M13 3L6 8l7 5z"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-          <ui-toolbar-button id="tbprev"><ui-tooltip-trigger for="tbtip" payload="Previous move (←)"><button id="nprev" aria-label="Previous move"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M11 3L5 8l6 5"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-          <ui-toolbar-button id="tbnext"><ui-tooltip-trigger for="tbtip" payload="Next move (→)"><button id="nnext" aria-label="Next move"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 3l6 5-6 5"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-          <ui-toolbar-button id="tblast"><ui-tooltip-trigger for="tbtip" payload="Current position (End)"><button id="nlast" aria-label="Current position"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M13 3v10M3 3l7 5-7 5z"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-          <ui-toolbar-separator></ui-toolbar-separator>
-          <ui-toolbar-button><ui-tooltip-trigger for="tbtip" payload="Full screen"><button id="fs" aria-label="Full screen"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
-        </ui-toolbar>
-    <ui-tabs id="tabs" default-value="play">
+
+    <!-- main view: the game in front of you -->
+    <div class="view" id="mainview">
+      <div class="sheethead">
+        <ui-drawer-title>Chess</ui-drawer-title>
+        <ui-dialog-trigger for="cmdk"><button class="cmdbtn" id="cmdbtn" aria-keyshortcuts="Control+K" title="Command palette">Commands <ui-dialog-shortcut class="kbd" shortcut="mod+k"></ui-dialog-shortcut></button></ui-dialog-trigger>
+        <button class="iconbtn" id="setbtn" aria-label="Settings" title="Settings"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="2.4"/><path d="M8 1v2.2M8 12.8V15M1 8h2.2M12.8 8H15M3 3l1.6 1.6M11.4 11.4L13 13M3 13l1.6-1.6M11.4 4.6L13 3"/></svg></button>
+        <ui-drawer-close><button class="iconbtn" aria-label="Close menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></ui-drawer-close>
+      </div>
+
+      <button class="modecard" id="modecard" aria-haspopup="dialog">
+        <span class="mlabel">Playing</span>
+        <b id="modecardtxt">vs Stockfish</b>
+        <span class="mchange">Change <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
+      </button>
+
+      <div class="statusbox" aria-live="polite">
+        <div class="status"><span class="dot" id="turndot"></span><span id="status">Loading engine…</span></div>
+        <div class="think" id="think"></div>
+        <div class="hint" id="hinttxt"></div>
+        <div class="hint err" id="err"></div>
+      </div>
+
+      <div class="acts" id="acts">
+        <button id="newg"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>New game</button>
+        <button id="undo"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 3L2 6l3 3M2 6h8a4 4 0 010 8H6"/></svg>Take back</button>
+        <button id="hintb"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 10.5a4.5 4.5 0 116 0V12H5zM6 15h4"/></svg>Hint</button>
+      </div>
+      <div id="ogame" class="online" hidden></div>
+
+      <ui-tabs id="tabs" default-value="moves">
         <ui-tabs-list aria-label="Panel">
           <ui-tabs-indicator></ui-tabs-indicator>
-          <ui-tabs-tab value="play"><button type="button">Play</button></ui-tabs-tab>
           <ui-tabs-tab value="moves"><button type="button">Moves <span class="count" id="movecount"></span></button></ui-tabs-tab>
-          <ui-tabs-tab value="online"><button type="button">Online</button></ui-tabs-tab>
-          <ui-tabs-tab value="settings"><button type="button">Settings</button></ui-tabs-tab>
+          <ui-tabs-tab value="online" id="onlinetab" hidden><button type="button">Online</button></ui-tabs-tab>
         </ui-tabs-list>
-
-        <ui-tabs-panel value="play" keep-mounted>
-          <ui-field>
-            <ui-field-label>Game mode</ui-field-label>
-            <ui-segmented-control id="mode" default-value="ai" class="seg3">
-              <ui-segmented-control-indicator></ui-segmented-control-indicator>
-              <ui-segmented-control-item value="ai">vs Stockfish</ui-segmented-control-item>
-              <ui-segmented-control-item value="local">Two players</ui-segmented-control-item>
-              <ui-segmented-control-item value="online">Online</ui-segmented-control-item>
-            </ui-segmented-control>
-          </ui-field>
-          <div id="aiopts" class="stack">
-            <ui-field>
-              <ui-field-label>You play</ui-field-label>
-              <ui-segmented-control id="side" default-value="w" class="seg3">
-                <ui-segmented-control-indicator></ui-segmented-control-indicator>
-                <ui-segmented-control-item value="w">White</ui-segmented-control-item>
-                <ui-segmented-control-item value="b">Black</ui-segmented-control-item>
-                <ui-segmented-control-item value="r">Random</ui-segmented-control-item>
-              </ui-segmented-control>
-            </ui-field>
-            <ui-field>
-              <div class="lvlhead"><ui-field-label>Strength</ui-field-label><b id="lvlname" aria-hidden="true"></b></div>
-              <ui-slider id="level" min="1" max="10" default-value="4">
-                <ui-slider-control><ui-slider-track><ui-slider-indicator></ui-slider-indicator><ui-slider-thumb></ui-slider-thumb></ui-slider-track></ui-slider-control>
-              </ui-slider>
-              <div class="ticks" aria-hidden="true"><span>Beginner</span><span>Full strength</span></div>
-            </ui-field>
-          </div>
-          <div id="localopts" class="stack" hidden>
-            <label class="swrow"><ui-switch id="autoflip"><ui-switch-thumb></ui-switch-thumb></ui-switch>Turn the board for each player</label>
-          </div>
-          <p id="playonline" class="mute" hidden>You're playing online. Find, create and join games in the Online tab.</p>
-          <ui-button id="newgwrap"><button class="pri wide" id="newg">Start a new game</button></ui-button>
-        </ui-tabs-panel>
 
         <ui-tabs-panel value="moves" keep-mounted>
           <div class="moves" id="moves"></div>
+          <div class="navrow">
+            <ui-toolbar class="bar" aria-label="Step through moves">
+              <ui-toolbar-button id="tbfirst"><ui-tooltip-trigger for="tbtip" payload="First position (Home)"><button id="nfirst" aria-label="First position"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M3 3v10M13 3L6 8l7 5z"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+              <ui-toolbar-button id="tbprev"><ui-tooltip-trigger for="tbtip" payload="Previous move (←)"><button id="nprev" aria-label="Previous move"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M11 3L5 8l6 5"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+              <ui-toolbar-button id="tbnext"><ui-tooltip-trigger for="tbtip" payload="Next move (→)"><button id="nnext" aria-label="Next move"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 3l6 5-6 5"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+              <ui-toolbar-button id="tblast"><ui-tooltip-trigger for="tbtip" payload="Current position (End)"><button id="nlast" aria-label="Current position"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M13 3v10M3 3l7 5-7 5z"/></svg></button></ui-tooltip-trigger></ui-toolbar-button>
+            </ui-toolbar>
+            <button id="pgn">Copy PGN</button>
+          </div>
           <div class="revnote" id="revnote"></div>
-          <ui-button><button id="pgn">Copy PGN</button></ui-button>
         </ui-tabs-panel>
 
         <ui-tabs-panel value="online" keep-mounted>
-          <div id="onlinegate" class="stack">
-            <p class="mute">Quick play, ranked games with ratings, and lobbies with friends who can open this page.</p>
-            <ui-button><button class="pri wide" id="goonline">Go online</button></ui-button>
-          </div>
-          <div id="online" class="online" hidden></div>
+          <div id="oid" class="online"></div>
+          <ui-segmented-control id="osec" default-value="games" class="seg3" aria-label="Online section">
+            <ui-segmented-control-indicator></ui-segmented-control-indicator>
+            <ui-segmented-control-item value="games">Games</ui-segmented-control-item>
+            <ui-segmented-control-item value="lobbies">Lobbies</ui-segmented-control-item>
+            <ui-segmented-control-item value="board">Leaderboard</ui-segmented-control-item>
+          </ui-segmented-control>
+          <div id="online" class="online"></div>
         </ui-tabs-panel>
+      </ui-tabs>
+    </div>
 
-        <ui-tabs-panel value="settings" keep-mounted>
+    <!-- settings view: the whole look and feel, applied live -->
+    <div class="view" id="setview" hidden>
+      <div class="sheethead">
+        <button class="iconbtn" id="setback" aria-label="Back to game" title="Back"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+        <h2 class="sethead">Settings</h2>
+        <ui-drawer-close><button class="iconbtn" aria-label="Close menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></ui-drawer-close>
+      </div>
+      <div class="presets">
+        <span class="plabel">Quick looks</span>
+        <div class="row" id="presets">
+          <button data-preset="full" title="Every effect on">Full</button>
+          <button data-preset="lite" title="No lights, lean or grain: easy on slower phones">Lite</button>
+          <button data-preset="minimal" title="Flat board, no atmosphere">Minimal</button>
+        </div>
+      </div>
+      <ui-tabs id="settabs" default-value="look">
+        <ui-tabs-list aria-label="Settings section">
+          <ui-tabs-indicator></ui-tabs-indicator>
+          <ui-tabs-tab value="look"><button type="button">Colour</button></ui-tabs-tab>
+          <ui-tabs-tab value="board"><button type="button">Board</button></ui-tabs-tab>
+          <ui-tabs-tab value="light"><button type="button">Light</button></ui-tabs-tab>
+          <ui-tabs-tab value="motion"><button type="button">Motion</button></ui-tabs-tab>
+          <ui-tabs-tab value="ui"><button type="button">Menus</button></ui-tabs-tab>
+        </ui-tabs-list>
+        <ui-tabs-panel value="look" keep-mounted>
           <ui-field>
             <ui-field-label>Mood</ui-field-label>
             <ui-segmented-control id="themes" class="moods"></ui-segmented-control>
+            <ui-field-description>Picking a mood clears your custom colours below.</ui-field-description>
           </ui-field>
-          <ui-field>
-            <ui-field-label>Effects</ui-field-label>
-            <ui-segmented-control id="fx" default-value="full" class="seg2">
-              <ui-segmented-control-indicator></ui-segmented-control-indicator>
-              <ui-segmented-control-item value="full">Full</ui-segmented-control-item>
-              <ui-segmented-control-item value="lite">Lite</ui-segmented-control-item>
-            </ui-segmented-control>
-            <ui-field-description>Lite turns off the piece lights, board lean and grain. Use it on slower phones.</ui-field-description>
-          </ui-field>
+          <div class="cols" id="cols"></div>
+          <button id="rescols">Reset colours to the mood</button>
+        </ui-tabs-panel>
+        <ui-tabs-panel value="board" keep-mounted><div class="stack" data-sec="board"></div></ui-tabs-panel>
+        <ui-tabs-panel value="light" keep-mounted><div class="stack" data-sec="light"></div></ui-tabs-panel>
+        <ui-tabs-panel value="motion" keep-mounted><div class="stack" data-sec="motion"></div></ui-tabs-panel>
+        <ui-tabs-panel value="ui" keep-mounted>
+          <div class="stack" data-sec="ui"></div>
           <div class="keys">
             <h3>Shortcuts</h3>
             <dl>
               <dt><kbd id="kbdcmd">Ctrl K</kbd></dt><dd>Command palette</dd>
+              <dt><kbd>N</kbd></dt><dd>New game or change mode</dd>
               <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step through moves</dd>
               <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start / current position</dd>
             </dl>
@@ -144,9 +154,54 @@
           <p class="hint" id="engname"></p>
         </ui-tabs-panel>
       </ui-tabs>
+      <button id="resetall">Reset all settings</button>
+    </div>
     <ui-tooltip id="tbtip" aria-label="Board control hint"><ui-tooltip-content id="tbtipc" side="bottom" side-offset="8"></ui-tooltip-content></ui-tooltip>
   </ui-drawer-content>
 </ui-drawer>
+
+<!-- new game: the one place to pick who you play; nothing changes until Start -->
+<ui-dialog id="newdlg">
+  <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+  <ui-dialog-content hidden class="card ngcard">
+    <ui-dialog-title>New game</ui-dialog-title>
+    <ui-segmented-control id="ngmode" default-value="ai" class="ngmodes" aria-label="Opponent">
+      <ui-segmented-control-indicator></ui-segmented-control-indicator>
+      <ui-segmented-control-item value="ai"><span class="ngi" aria-hidden="true">♚︎</span><b>Stockfish</b><small>Play the computer</small></ui-segmented-control-item>
+      <ui-segmented-control-item value="local"><span class="ngi" aria-hidden="true">♞︎</span><b>Pass &amp; play</b><small>Two players, one screen</small></ui-segmented-control-item>
+      <ui-segmented-control-item value="online"><span class="ngi" aria-hidden="true">♜︎</span><b>Online</b><small>Quick, ranked, lobbies</small></ui-segmented-control-item>
+    </ui-segmented-control>
+
+    <div id="ngai" class="stack ngopts">
+      <ui-field>
+        <ui-field-label>You play</ui-field-label>
+        <ui-segmented-control id="side" default-value="w" class="seg3">
+          <ui-segmented-control-indicator></ui-segmented-control-indicator>
+          <ui-segmented-control-item value="w">White</ui-segmented-control-item>
+          <ui-segmented-control-item value="b">Black</ui-segmented-control-item>
+          <ui-segmented-control-item value="r">Random</ui-segmented-control-item>
+        </ui-segmented-control>
+      </ui-field>
+      <ui-field>
+        <div class="lvlhead"><ui-field-label>Strength</ui-field-label><b id="lvlname" aria-hidden="true"></b></div>
+        <ui-slider id="level" min="1" max="10" default-value="4">
+          <ui-slider-control><ui-slider-track><ui-slider-indicator></ui-slider-indicator><ui-slider-thumb></ui-slider-thumb></ui-slider-track></ui-slider-control>
+        </ui-slider>
+        <div class="ticks" aria-hidden="true"><span>Beginner</span><span>Full strength</span></div>
+      </ui-field>
+    </div>
+    <div id="nglocal" class="stack ngopts" hidden>
+      <label class="swrow"><ui-switch id="autoflip"><ui-switch-thumb></ui-switch-thumb></ui-switch>Turn the board for each player</label>
+    </div>
+    <div id="ngonline" class="ngopts online" hidden></div>
+
+    <p class="warn" id="ngwarn" hidden></p>
+    <div class="row ngfoot" id="ngfoot">
+      <ui-dialog-close><button>Cancel</button></ui-dialog-close>
+      <button class="pri" id="ngstart">Start game</button>
+    </div>
+  </ui-dialog-content>
+</ui-dialog>
 
 <ui-dialog id="cmdk">
   <ui-dialog-backdrop hidden></ui-dialog-backdrop>

@@ -8,6 +8,7 @@ import { $, $maybe, esc, uiSet, upgraded } from './dom';
 import { startEngine } from './engine';
 import { LEVELS, level } from './levels';
 import { THEMES, THEME_VARS, buildGround } from './themes';
+import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, hexOk, isAmt, isFlag, isPreset, loadCfg, type AmtKey, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
 import type { Db, DocHandle, Snap } from './online-db';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
@@ -27,6 +28,8 @@ const glyph = (t: PieceSymbol) => GLYPH[t] + '︎';
 const FILES = 'abcdefgh';
 const ENGINE_URL = import.meta.env.BASE_URL + 'stockfish.asm.js';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** A motion setting that is on, unless the system asks for reduced motion. */
+const mo = (k: FlagKey) => !reduceMotion && cfg[k];
 
 /** chess.js 1.x throws on illegal moves; the game code expects null. */
 function play(g: Chess, m: MoveInput): Move | null {
@@ -42,26 +45,32 @@ const menu = $<UiDrawerElement>('menu');
 const cmdk = $<UiDialogElement>('cmdk');
 const cmd = $<UiCommandElement>('cmd');
 const tabsEl = $<UiTabsElement>('tabs');
-const modeEl = $<UiSegmentedControlElement>('mode');
+const ngmodeEl = $<UiSegmentedControlElement>('ngmode');
+const osecEl = $<UiSegmentedControlElement>('osec');
+const settabsEl = $<UiTabsElement>('settabs');
+const newdlg = $<UiDialogElement>('newdlg');
 const sideEl = $<UiSegmentedControlElement>('side');
 const themesEl = $<UiSegmentedControlElement>('themes');
-const fxEl = $<UiSegmentedControlElement>('fx');
 const levelEl = $<UiSliderElement>('level');
 const autoflipEl = $<UiSwitchElement>('autoflip');
 const tipEl = $<UiTooltipElement>('tbtip');
 const pgnBtn = $<HTMLButtonElement>('pgn');
 
-const tbOff = (id: string, off: boolean) => { $(id).closest('ui-toolbar-button')?.toggleAttribute('disabled', off); };
+const tbOff = (id: string, off: boolean) => {
+  const el = $(id), w = el.closest('ui-toolbar-button');
+  if (w) w.toggleAttribute('disabled', off); else if (el instanceof HTMLButtonElement) el.disabled = off;
+};
 const tbHide = (id: string, hide: boolean) => { const el = $(id); (el.closest<HTMLElement>('ui-toolbar-button') ?? el).hidden = hide; };
 
 /* ---------- state ---------- */
 let game = new Chess();
 let me: Color = 'w', choice: SideChoice = 'w', flipped = false, sel: Square | null = null, ready = false, over = false;
 let evalCp = 0, pendingPromo: { from: Square; to: Square; animate: boolean } | null = null, hintMove: string | null = null;
-let mode: Mode = 'ai', autoFlip = true, viewPly: number | null = null, theme = 0, fx: 'full' | 'lite' = 'full', lvl = 4;
+let mode: Mode = 'ai', autoFlip = true, viewPly: number | null = null, theme = 0, lvl = 4;
+let cfg: Cfg = defaultCfg();
 let GX: Partial<Record<Square, string>> = {};
 
-interface Saved { lvl?: number; side?: SideChoice; mode?: Mode; autoFlip?: boolean; theme?: number; fx?: string }
+interface Saved { lvl?: number; side?: SideChoice; mode?: Mode; autoFlip?: boolean; theme?: number; cfg?: Cfg; fx?: string }
 try {
   const s = JSON.parse(localStorage.getItem('sf-chess') ?? '{}') as Saved;
   if (Number(s.lvl) >= 1 && Number(s.lvl) <= 10) lvl = Math.round(Number(s.lvl));
@@ -69,10 +78,10 @@ try {
   if (s.mode === 'local' || s.mode === 'online') mode = s.mode;
   if (s.autoFlip === false) autoFlip = false;
   if (typeof s.theme === 'number' && s.theme >= 0) theme = s.theme;
-  if (s.fx === 'lite') fx = 'lite';
+  cfg = loadCfg(s.cfg, s.fx);
 } catch { /* corrupted settings: use defaults */ }
 const save = () => {
-  try { localStorage.setItem('sf-chess', JSON.stringify({ lvl, side: choice, mode, autoFlip, theme, fx } satisfies Saved)); } catch { /* storage blocked */ }
+  try { localStorage.setItem('sf-chess', JSON.stringify({ lvl, side: choice, mode, autoFlip, theme, cfg } satisfies Saved)); } catch { /* storage blocked */ }
 };
 
 /* ---------- engine ---------- */
@@ -182,7 +191,7 @@ function render(anim?: Anim) {
     h += '</div>';
   }
   boardEl.innerHTML = h;
-  if (anim && !reduceMotion) animateMove(anim);
+  if (anim && mo('slide')) animateMove(anim);
   stage.classList.toggle('reviewing', !live);
   renderSide(full, hist.length);
 }
@@ -199,8 +208,8 @@ function slide(from: string, to: string, ms: number) {
 }
 function animateMove(m: Move) {
   const dist = Math.hypot(FILES.indexOf(m.from[0]!) - FILES.indexOf(m.to[0]!), Number(m.from[1]) - Number(m.to[1]));
-  const ms = Math.round(170 + dist * 28);
-  if (m.captured) {
+  const ms = Math.round((170 + dist * 28) * 100 / cfg.speed);
+  if (m.captured && cfg.capfx) {
     const at = m.isEnPassant() ? m.to[0]! + m.from[1]! : m.to, host = sqEl(at);
     if (host) {
       const g = document.createElement('span'); g.className = 'pc ghost ' + (m.color === 'w' ? 'b' : 'w'); g.textContent = glyph(m.captured);
@@ -271,7 +280,7 @@ function tryMove(from: Square, to: Square, animate: boolean) {
   const ms = game.moves({ square: from, verbose: true }).filter(m => m.to === to);
   if (!ms.length) return false;
   if (ms.some(m => m.promotion)) { askPromo(from, to, animate); return true; }
-  const r = play(game, { from, to }); after(animate ? r : null); return true;
+  const r = play(game, { from, to }); autoHide(); after(animate ? r : null); return true;
 }
 const PROMO_NAMES = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' } as const;
 function askPromo(from: Square, to: Square, animate: boolean) {
@@ -288,12 +297,12 @@ function after(anim: Anim) {
   if (mode === 'local' && autoFlip && !over) {
     clearTimeout(flipTimer);
     const want = game.turn() === 'b';
-    if (want !== flipped) flipTimer = window.setTimeout(() => turnBoard(want), reduceMotion ? 0 : 520);
+    if (want !== flipped) flipTimer = window.setTimeout(() => turnBoard(want), mo('turnfx') ? 520 : 0);
   }
   if (mode === 'ai' && !over && game.turn() !== me) search('move');
 }
 function turnBoard(want: boolean) {
-  if (reduceMotion) { flipped = want; render(); return; }
+  if (!mo('turnfx')) { flipped = want; render(); drawEval(); return; }
   const fr = boardEl.parentElement!;
   fr.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(90deg) scale(.92)' }], { duration: 180, easing: 'ease-in' }).onfinish = () => {
     flipped = want; render();
@@ -333,26 +342,35 @@ function newGame() {
   me = mode === 'local' ? 'w' : choice === 'r' ? (Math.random() < .5 ? 'w' : 'b') : choice;
   flipped = mode === 'ai' && me === 'b'; closeDlg(); $('hinttxt').textContent = '';
   send('ucinewgame'); drawEval(); render();
-  if (!reduceMotion) boardEl.querySelectorAll('.pc').forEach((pc, i) => pc.animate([{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: (i % 16) * 18, easing: 'ease-out', fill: 'backwards' }));
+  if (mo('intro')) boardEl.querySelectorAll('.pc').forEach((pc, i) => pc.animate([{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: (i % 16) * 18, easing: 'ease-out', fill: 'backwards' }));
   if (mode === 'ai' && ready && me === 'b') search('move');
 }
-function setMode(m: Mode) {
-  mode = m; save();
-  uiSet(modeEl, 'value', m);
-  $('aiopts').hidden = m !== 'ai'; $('localopts').hidden = m !== 'local'; $('playonline').hidden = m !== 'online';
-  $('online').hidden = m !== 'online'; $('onlinegate').hidden = m === 'online';
-  ['newg2', 'undo', 'hintb'].forEach(id => tbHide(id, m === 'online'));
-  $('newgwrap').hidden = m === 'online';
-  if (m === 'online') uiSet(tabsEl, 'value', 'online');
-  $('evalbar').style.visibility = m === 'ai' ? 'visible' : 'hidden';
+/* switch what you're playing. Only the New game dialog (and page load) call this, so a mode never changes by accident.
+   resume: when going online, reopen the online game you were last in. */
+function setMode(m: Mode, resume = false) {
+  const was = mode; mode = m; save();
+  ['undo', 'hintb'].forEach(id => tbHide(id, m === 'online'));
+  $('onlinetab').hidden = m !== 'online'; $('ogame').hidden = m !== 'online';
+  if (m !== 'online' && upgraded(tabsEl) && tabsEl.value === 'online') uiSet(tabsEl, 'value', 'moves');
+  showEval();
   if (m === 'online') {
-    stopAll(); clearTimeout(flipTimer); resetBoard(); $('hinttxt').textContent = '';
-    void netInit(); if (net.ok && !net.gid && net.saved) openGame(net.saved);
-    renderOnline(); return;
+    stopAll(); clearTimeout(flipTimer); if (was !== 'online') resetBoard(); $('hinttxt').textContent = '';
+    void netInit(); if (resume && net.ok && !net.gid && net.saved) openGame(net.saved);
+    renderOnline(); modeLabel(); return;
   }
   if (net.gid) { net.saved = net.gid; closeGame(true); }
   if (net.queue) stopQueue(false);
-  newGame();
+  newGame(); modeLabel();
+}
+const showEval = () => { $('evalbar').style.visibility = mode === 'ai' && cfg.evalbar ? 'visible' : 'hidden'; };
+/* the mode button on the board and the card at the top of the menu say what you're playing */
+function modeLabel() {
+  const d = net.game;
+  const t = mode === 'ai' ? 'vs Stockfish · ' + level(lvl).n : mode === 'local' ? 'Pass & play'
+    : net.queue ? 'Online · finding ' + (net.queue.kind === 'ranked' ? 'ranked' : 'quick') + ' game…'
+    : d ? 'Online · ' + (d.kind === 'ranked' ? 'Ranked' : d.kind === 'quick' ? 'Quick play' : d.name || 'Lobby') : 'Online';
+  $('modetxt').textContent = t; $('modecardtxt').textContent = t;
+  $('corner').dataset.mode = mode;
 }
 
 /* ---------- online: quick play, ranked, lobbies (Firebase Anonymous Auth + Firestore) ---------- */
@@ -365,11 +383,14 @@ interface Net {
   first: boolean; applying: boolean; busy: boolean;
   queue: { kind: QueueKind; since: number } | null; qList: QueueDoc[]; qUnsub: (() => void) | null; qTimer: number; tick: number;
   all: GameDoc[]; board: RatingDoc[]; rated: Record<string, boolean>; saved: string | null;
+  /** which list the Online tab shows */
+  osec: OnlineSection;
 }
+type OnlineSection = 'games' | 'lobbies' | 'board';
 const net: Net = {
   ok: false, started: false, msg: '', db: null, uid: null, canWrite: true, names: {}, myName: null, nameLoaded: false, renaming: false,
   rating: null, ratingLoaded: false, gid: null, ref: null, game: null, my: null, unsubG: null, first: false, applying: false, busy: false,
-  queue: null, qList: [], qUnsub: null, qTimer: 0, tick: 0, all: [], board: [], rated: {}, saved: null,
+  queue: null, qList: [], qUnsub: null, qTimer: 0, tick: 0, all: [], board: [], rated: {}, saved: null, osec: 'games',
 };
 try { net.saved = localStorage.getItem('sf-chess-game'); } catch { /* storage blocked */ }
 const okUci = (x: unknown): x is string => typeof x === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(x);
@@ -642,106 +663,152 @@ function onlineStatus() {
   return game.turn() === net.my ? chk + 'Your move' : "Opponent's move";
 }
 
-/* ----- panel ----- */
+/* ----- panels: the open game (menu), who you are (Online tab), Games / Lobbies / Leaderboard (Online tab), and the Online pane of the New game dialog ----- */
 const moveCount = (g: GameDoc) => Array.isArray(g.moves) ? g.moves.length : 0;
-function renderOnline() {
-  const box = $maybe('online'); if (!box || mode !== 'online') return;
-  let h = net.msg ? '<p class="omsg">' + esc(net.msg) + '</p>' : '';
-  if (!net.ok) { box.innerHTML = h || '<p class="omsg">Connecting…</p>'; return; }
-  if (!net.nameLoaded) { box.innerHTML = h + '<p class="mute">Connecting…</p>'; return; }
-  if (!net.myName || net.renaming) {
-    if (document.activeElement?.id === 'nick') return;   // don't wipe what they're typing
-    box.innerHTML = h + '<div class="ocard"><b>' + (net.myName ? 'Change your nickname' : 'Choose a nickname') + '</b><p class="mute">Other players see this name in games, lobbies and the leaderboard.</p>' +
-      '<div class="row"><input id="nick" maxlength="24" placeholder="Nickname" autocomplete="nickname" aria-label="Nickname" value="' + esc(net.myName ?? '') + '"><button class="pri" data-act="savename">Save</button>' +
-      (net.myName ? '<button data-act="cancelname">Cancel</button>' : '') + '</div></div>';
-    return;
-  }
+const ngOnlineOpen = () => upgraded(newdlg) && newdlg.open && ngMode === 'online';
+function nickForm() {
+  return '<div class="ocard"><b>' + (net.myName ? 'Change your nickname' : 'Choose a nickname') + '</b><p class="mute">Other players see this name in games, lobbies and the leaderboard.</p>' +
+    '<div class="row"><input id="nick" maxlength="24" placeholder="Nickname" autocomplete="nickname" aria-label="Nickname" value="' + esc(net.myName ?? '') + '"><button class="pri" data-act="savename">Save</button>' +
+    (net.myName ? '<button data-act="cancelname">Cancel</button>' : '') + '</div></div>';
+}
+const msgHtml = () => net.msg ? '<p class="omsg">' + esc(net.msg) + '</p>' : '';
+const needsNick = () => !net.myName || net.renaming;
+/* fill a box without wiping what someone is typing, an open <details>, or focus */
+function fill(box: HTMLElement, h: string) {
+  const active = document.activeElement;
+  const keep = active && box.contains(active) ? active.id : '';
+  if (keep === 'nick') return;
+  const fields = () => box.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[id],select[id]');
+  const vals: Record<string, string | boolean> = {};
+  fields().forEach(el => { vals[el.id] = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el.value; });
+  const open = [...box.querySelectorAll('details')].map(d => d.open);
+  box.innerHTML = h;
+  fields().forEach(el => {
+    const v = vals[el.id];
+    if (v === undefined) return;
+    if (typeof v === 'boolean') { if (el instanceof HTMLInputElement) el.checked = v; } else el.value = v;
+  });
+  box.querySelectorAll('details').forEach((d, i) => { if (open[i]) d.open = true; });
+  if (keep) $maybe(keep)?.focus();
+}
+function curCard() {
   const d = net.game, now = Date.now();
-  if (net.gid) {
-    const label = !d ? 'Loading…' : d.kind === 'ranked' ? 'Ranked game' : d.kind === 'quick' ? 'Quick play' : 'Lobby: ' + esc(d.name || 'Casual game');
-    h += '<div class="ocard"><div class="orow"><b>' + label + '</b><span class="badge">Code ' + esc(net.gid) + '</span></div>';
-    if (d) {
-      const rt = (id: string, r: number) => esc(nm(id)) + (d.ranked && id ? ' <span class="mute">(' + num(r, ELO0) + ')</span>' : '');
-      h += '<div class="players"><span><i class="dot" style="background:var(--pw)"></i>' + rt(d.w, d.wr) + '</span><span><i class="dot" style="background:var(--pb)"></i>' + rt(d.b, d.br) + '</span></div>';
-      const opp = net.my ? other(net.my) : 'w', moves = moveCount(d), idle = now - num(d.updated, now);
-      if (!d.w || !d.b) h += '<p class="mute">Share code <b>' + esc(net.gid) + '</b>, or wait for someone to join from the lobby list.</p>';
-      if (!net.my) h += '<p class="mute">You are watching this game.</p>';
-      h += '<div class="row">';
-      if (net.my && !d.result) {
-        if (!d.w || !d.b) h += '<button data-act="cancel">Cancel lobby</button>';
-        else {
-          if (d.draw === opp) h += '<button class="pri" data-act="acceptdraw">Accept draw</button><button data-act="declinedraw">Decline</button>';
-          else if (d.draw === net.my) h += '<button disabled>Draw offered</button>';
-          else h += '<button data-act="offerdraw">Offer draw</button>';
-          h += '<button data-act="resign">Resign</button>';
-          if (game.turn() !== net.my && moves < 2 && idle > ABORT_AFTER) h += '<button data-act="abort">Abort game</button>';
-          else if (game.turn() !== net.my && idle > IDLE_CLAIM) h += '<button data-act="claim">Claim win (opponent away)</button>';
-        }
+  if (net.queue) return '<div class="ocard searching"><b>Finding a ' + (net.queue.kind === 'ranked' ? 'ranked' : 'quick play') + ' opponent</b> <span id="qtime">' + mmss(now - net.queue.since) + '</span>' +
+    '<p class="mute">' + net.qList.filter(q => q.uid !== net.uid && !q.game && now - num(q.joined, 0) < STALE_Q).length + ' other player(s) searching</p><div class="row"><button data-act="stopq">Cancel</button></div></div>';
+  if (!net.gid) return '';
+  const label = !d ? 'Loading…' : d.kind === 'ranked' ? 'Ranked game' : d.kind === 'quick' ? 'Quick play' : 'Lobby: ' + esc(d.name || 'Casual game');
+  let h = '<div class="ocard"><div class="orow"><b>' + label + '</b><span class="badge">Code ' + esc(net.gid) + '</span></div>';
+  if (d) {
+    const rt = (id: string, r: number) => esc(nm(id)) + (d.ranked && id ? ' <span class="mute">(' + num(r, ELO0) + ')</span>' : '');
+    h += '<div class="players"><span><i class="dot" style="background:var(--pw)"></i>' + rt(d.w, d.wr) + '</span><span><i class="dot" style="background:var(--pb)"></i>' + rt(d.b, d.br) + '</span></div>';
+    const opp = net.my ? other(net.my) : 'w', moves = moveCount(d), idle = now - num(d.updated, now);
+    if (!d.w || !d.b) h += '<p class="mute">Share code <b>' + esc(net.gid) + '</b>, or wait for someone to join from the lobby list.</p>';
+    if (!net.my) h += '<p class="mute">You are watching this game.</p>';
+    h += '<div class="row">';
+    if (net.my && !d.result) {
+      if (!d.w || !d.b) h += '<button data-act="cancel">Cancel lobby</button>';
+      else {
+        if (d.draw === opp) h += '<button class="pri" data-act="acceptdraw">Accept draw</button><button data-act="declinedraw">Decline</button>';
+        else if (d.draw === net.my) h += '<button disabled>Draw offered</button>';
+        else h += '<button data-act="offerdraw">Offer draw</button>';
+        h += '<button data-act="resign">Resign</button>';
+        if (game.turn() !== net.my && moves < 2 && idle > ABORT_AFTER) h += '<button data-act="abort">Abort game</button>';
+        else if (game.turn() !== net.my && idle > IDLE_CLAIM) h += '<button data-act="claim">Claim win (opponent away)</button>';
       }
-      if (d.result && (d.kind === 'quick' || d.kind === 'ranked') && net.my) h += '<button class="pri" data-act="again" data-k="' + d.kind + '">Play again</button>';
-      h += '<button data-act="leave">Back to menu</button></div>';
-      if (d.result) { const dl = ratingDelta(d); h += '<p class="mute">' + esc(resultText(d)) + (dl !== null ? ' · rating ' + (dl >= 0 ? '+' : '') + dl : '') + '</p>'; }
     }
-    h += '</div>';
-    box.innerHTML = h; return;
+    if (d.result && (d.kind === 'quick' || d.kind === 'ranked') && net.my) h += '<button class="pri" data-act="again" data-k="' + d.kind + '">Play again</button>';
+    h += '<button data-act="leave">' + (d.result || !net.my ? 'Leave' : 'Leave for now') + '</button></div>';
+    if (d.result) { const dl = ratingDelta(d); h += '<p class="mute">' + esc(resultText(d)) + (dl !== null ? ' · rating ' + (dl >= 0 ? '+' : '') + dl : '') + '</p>'; }
   }
-  const r = net.rating, dis = net.canWrite ? '' : ' disabled';
-  h += '<div class="orow"><span>Playing as <b>' + esc(net.myName) + '</b></span><button data-act="rename">Change name</button></div>';
-  h += '<div class="orow"><span>Your rating <b>' + myRating() + '</b></span><span class="mute">' + (r ? num(r.wins, 0) + 'W ' + num(r.losses, 0) + 'L ' + num(r.draws, 0) + 'D' : 'Unrated') + '</span></div>';
-  if (net.queue) {
-    h += '<div class="ocard searching"><b>Finding a ' + (net.queue.kind === 'ranked' ? 'ranked' : 'quick play') + ' opponent</b> <span id="qtime">' + mmss(now - net.queue.since) + '</span>' +
-      '<p class="mute">' + net.qList.filter(q => q.uid !== net.uid && !q.game && now - num(q.joined, 0) < STALE_Q).length + ' other player(s) searching</p><button data-act="stopq">Cancel</button></div>';
-  } else {
-    h += '<div class="row qbtns"><button class="pri" data-act="quick"' + dis + '>Quick play</button><button class="pri alt" data-act="ranked"' + dis + '>Ranked</button></div>';
-  }
-  const mine = net.all.filter(g => g.w === net.uid || g.b === net.uid);
+  return h + '</div>';
+}
+function idRow() {
+  const r = net.rating;
+  return '<div class="orow"><span>Playing as <b>' + esc(net.myName) + '</b> · <b>' + myRating() + '</b> <span class="mute">' + (r ? num(r.wins, 0) + 'W ' + num(r.losses, 0) + 'L ' + num(r.draws, 0) + 'D' : 'unrated') + '</span></span><button data-act="rename">Rename</button></div>';
+}
+function lists() {
+  const now = Date.now();
+  const mine = net.all.filter(g => (g.w === net.uid || g.b === net.uid) && g.id !== net.gid);
   const lobbies = net.all.filter(g => g.open && !g.private && g.kind === 'lobby' && now - num(g.created, 0) < 3 * 3600e3 && g.w !== net.uid && g.b !== net.uid);
   const live = net.all.filter(g => !g.open && g.w && g.b && now - num(g.updated, 0) < 2 * 3600e3 && g.w !== net.uid && g.b !== net.uid).sort((a, b) => num(b.updated, 0) - num(a.updated, 0)).slice(0, 8);
   void needNames([...mine, ...lobbies, ...live].flatMap(g => [g.w, g.b, g.host]).concat(net.board.map(x => x.uid)));
-  if (mine.length) {
-    h += '<h3>Your games</h3>' + mine.map(g => {
+  return { mine, lobbies, live };
+}
+function sectionHtml(sec: OnlineSection) {
+  const { mine, lobbies, live } = lists();
+  const dis = net.canWrite ? '' : ' disabled';
+  if (sec === 'games') {
+    let h = '<h3>Your games</h3>' + (mine.length ? mine.map(g => {
       const opp = g.w === net.uid ? g.b : g.w, myC: Color = g.w === net.uid ? 'w' : 'b';
       const turn: Color = moveCount(g) % 2 === 0 ? 'w' : 'b', st = !opp ? 'waiting' : turn === myC ? 'your move' : 'their move';
       return '<div class="orow"><span>vs ' + esc(opp ? nm(opp) : 'nobody yet') + ' <span class="mute">· ' + st + '</span></span><button data-act="open" data-id="' + esc(g.id) + '">Resume</button></div>';
-    }).join('');
+    }).join('') : '<p class="mute">No other games in progress. Start one from New game.</p>');
+    h += '<h3>Live games</h3>' + (live.length ? live.map(g => '<div class="orow"><span>' + esc(nm(g.w)) + ' vs ' + esc(nm(g.b)) + ' <span class="mute">· ' + (g.ranked ? 'ranked · ' : '') + 'move ' + Math.ceil((moveCount(g) + 1) / 2) + '</span></span><button data-act="open" data-id="' + esc(g.id) + '">Watch</button></div>').join('') : '<p class="mute">Nobody else is playing right now.</p>');
+    return h;
   }
-  h += '<h3>Lobbies</h3>' + (lobbies.length ? lobbies.map(g => '<div class="orow"><span>' + esc(g.name || 'Casual game') + ' <span class="mute">· ' + esc(nm(g.host)) + ' · ' + (g.w ? 'you play Black' : 'you play White') + '</span></span><button data-act="join" data-id="' + esc(g.id) + '"' + dis + '>Join</button></div>').join('') : '<p class="mute">No open lobbies. Create one below.</p>');
-  h += '<details class="ocard"' + (net.canWrite ? '' : ' hidden') + '><summary>Create a lobby</summary><div class="form"><input id="lname" maxlength="40" placeholder="Lobby name" autocomplete="off">' +
-    '<select id="lcolor" aria-label="Your colour"><option value="r">Random colour</option><option value="w">I play White</option><option value="b">I play Black</option></select>' +
-    '<label class="cbx"><input type="checkbox" id="lpriv"> Private (join by code only)</label><button class="pri" data-act="create">Create lobby</button></div></details>';
-  h += '<div class="row"><input id="jcode" maxlength="8" placeholder="Game code" autocomplete="off" autocapitalize="characters" aria-label="Game code"><button data-act="code">Join or watch</button></div>';
-  if (live.length) h += '<h3>Live games</h3>' + live.map(g => '<div class="orow"><span>' + esc(nm(g.w)) + ' vs ' + esc(nm(g.b)) + ' <span class="mute">· ' + (g.ranked ? 'ranked · ' : '') + 'move ' + Math.ceil((moveCount(g) + 1) / 2) + '</span></span><button data-act="open" data-id="' + esc(g.id) + '">Watch</button></div>').join('');
-  h += '<h3>Leaderboard</h3>' + (net.board.length ? '<table class="lb"><thead><tr><th>#</th><th>Player</th><th>Rating</th><th>W/L/D</th></tr></thead><tbody>' + net.board.map((x, i) =>
-    '<tr' + (x.uid === net.uid ? ' class="meRow"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(nm(x.uid)) + '</td><td>' + num(x.rating, ELO0) + '</td><td>' + num(x.wins, 0) + '/' + num(x.losses, 0) + '/' + num(x.draws, 0) + '</td></tr>').join('') + '</tbody></table>' : '<p class="mute">No ranked games yet. Play one to get on the board.</p>');
-  // innerHTML replaces the inputs: carry over what was typed, the open <details>, and focus
-  const keep = document.activeElement?.id, vals: Record<string, string> = {};
-  for (const id of ['lname', 'jcode']) { const el = $maybe<HTMLInputElement>(id); if (el) vals[id] = el.value; }
-  const wasOpen = box.querySelector('details')?.open, selC = $maybe<HTMLSelectElement>('lcolor')?.value, priv = $maybe<HTMLInputElement>('lpriv')?.checked;
-  box.innerHTML = h;
-  for (const [id, v] of Object.entries(vals)) { const el = $maybe<HTMLInputElement>(id); if (el) el.value = v; }
-  if (wasOpen) box.querySelector('details')!.open = true;
-  const lc = $maybe<HTMLSelectElement>('lcolor'); if (selC && lc) lc.value = selC;
-  const lp = $maybe<HTMLInputElement>('lpriv'); if (priv && lp) lp.checked = true;
-  if (keep) $maybe(keep)?.focus();
+  if (sec === 'lobbies') {
+    let h = lobbies.length ? lobbies.map(g => '<div class="orow"><span>' + esc(g.name || 'Casual game') + ' <span class="mute">· ' + esc(nm(g.host)) + ' · ' + (g.w ? 'you play Black' : 'you play White') + '</span></span><button data-act="join" data-id="' + esc(g.id) + '"' + dis + '>Join</button></div>').join('') : '<p class="mute">No open lobbies right now. Create one below.</p>';
+    h += '<details class="ocard"' + (net.canWrite ? '' : ' hidden') + '><summary>Create a lobby</summary><div class="form"><input id="lname" maxlength="40" placeholder="Lobby name" autocomplete="off">' +
+      '<select id="lcolor" aria-label="Your colour"><option value="r">Random colour</option><option value="w">I play White</option><option value="b">I play Black</option></select>' +
+      '<label class="cbx"><input type="checkbox" id="lpriv"> Private (join by code only)</label><button class="pri" data-act="create">Create lobby</button></div></details>';
+    h += '<div class="row"><input id="jcode" maxlength="8" placeholder="Game code" autocomplete="off" autocapitalize="characters" aria-label="Game code"><button data-act="code" data-src="jcode">Join or watch</button></div>';
+    return h;
+  }
+  return net.board.length ? '<table class="lb"><thead><tr><th>#</th><th>Player</th><th>Rating</th><th>W/L/D</th></tr></thead><tbody>' + net.board.map((x, i) =>
+    '<tr' + (x.uid === net.uid ? ' class="meRow"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(nm(x.uid)) + '</td><td>' + num(x.rating, ELO0) + '</td><td>' + num(x.wins, 0) + '/' + num(x.losses, 0) + '/' + num(x.draws, 0) + '</td></tr>').join('') + '</tbody></table>' : '<p class="mute">No ranked games yet. Play one to get on the board.</p>';
+}
+function ngOnlineHtml() {
+  let h = msgHtml();
+  if (!net.ok) return h || '<p class="mute">Connecting…</p>';
+  if (!net.nameLoaded) return h + '<p class="mute">Connecting…</p>';
+  if (needsNick()) return h + nickForm();
+  if (net.queue) return h + curCard();
+  const off = net.canWrite ? '' : ' disabled';
+  h += '<p class="mute ngwho">Playing as <b>' + esc(net.myName) + '</b> · rating <b>' + myRating() + '</b> <button class="linkbtn" data-act="rename">Rename</button></p>';
+  h += '<div class="row qbtns"><button class="pri" data-act="quick"' + off + '><b>Quick play</b><small>Anyone, unrated</small></button><button class="pri alt" data-act="ranked"' + off + '><b>Ranked</b><small>Near your rating</small></button></div>';
+  h += '<div class="row"><button data-act="browse" class="grow">Browse lobbies &amp; live games</button></div>';
+  h += '<div class="row"><input id="ngcode" maxlength="8" placeholder="Game code" autocomplete="off" autocapitalize="characters" aria-label="Game code"><button data-act="code" data-src="ngcode">Join</button></div>';
+  if (net.gid && net.game && !net.game.result && net.my) h += '<p class="mute">Starting another game leaves your current one; resume it any time from Online › Games.</p>';
+  return h;
+}
+function renderOnline() {
+  modeLabel();
+  if (ngOnlineOpen()) fill($('ngonline'), ngOnlineHtml());
+  if (mode !== 'online') return;
+  const ready = net.ok && net.nameLoaded;
+  const nickHere = ready && needsNick() && !ngOnlineOpen();
+  fill($('ogame'), msgHtml() + (!net.ok && !net.msg ? '<p class="mute">Connecting…</p>' : '') + (nickHere ? nickForm() : ready ? curCard() : ''));
+  fill($('oid'), ready && net.myName && !net.renaming ? idRow() : '');
+  osecEl.hidden = !ready || needsNick();
+  fill($('online'), ready && !needsNick() ? sectionHtml(net.osec) : '');
 }
 function resultText(d: GameDoc) {
   if (d.result === 'aborted') return 'Game aborted';
   const w = d.result === '1-0' ? 'w' : d.result === '0-1' ? 'b' : null;
   return (w ? cname(w) + ' won' : 'Draw') + (d.reason ? ' by ' + d.reason : '');
 }
-$('online').addEventListener('click', e => {
-  const b = (e.target as Element).closest<HTMLButtonElement>('[data-act]'); if (!b || b.disabled) return;
-  const a = b.dataset.act, d = net.game;
+const isSection = (v: unknown): v is OnlineSection => v === 'games' || v === 'lobbies' || v === 'board';
+osecEl.addEventListener('valuechange', e => { if (isSection(e.detail.value)) { net.osec = e.detail.value; renderOnline(); } });
+/* one click handler for every online box (menu, Online tab, New game dialog) */
+const OBOXES = ['ogame', 'oid', 'online', 'ngonline'];
+function onlineAct(b: HTMLElement) {
+  const a = b.dataset.act, d = net.game, fromDlg = !!b.closest('#ngonline');
   net.msg = '';
+  // things that start or open a game from the New game dialog switch to online first
+  const goOnline = (fn: () => void) => guard(b, () => { closeNew(); if (mode !== 'online') setMode('online'); fn(); });
   if (a === 'savename') void saveName($maybe<HTMLInputElement>('nick')?.value ?? '');
   else if (a === 'rename') { net.renaming = true; renderOnline(); $maybe('nick')?.focus(); }
   else if (a === 'cancelname') { net.renaming = false; renderOnline(); }
-  else if (a === 'quick' || a === 'ranked') void joinQueue(a);
+  else if (a === 'quick' || a === 'ranked') goOnline(() => { void joinQueue(a); openMenu('moves'); });
+  else if (a === 'browse') goOnline(() => { net.osec = 'lobbies'; uiSet(osecEl, 'value', 'lobbies'); renderOnline(); openMenu('online'); });
+  else if (a === 'code') {
+    const v = $maybe<HTMLInputElement>(b.dataset.src ?? '')?.value;
+    if (fromDlg) goOnline(() => void joinGame(v)); else void joinGame(v);
+  }
   else if (a === 'stopq') stopQueue(false);
   else if (a === 'create') void createLobby();
   else if (a === 'join') void joinGame(b.dataset.id);
   else if (a === 'open') openGame(b.dataset.id ?? '');
-  else if (a === 'code') void joinGame($maybe<HTMLInputElement>('jcode')?.value);
   else if (a === 'leave') { closeGame(); resetBoard(); renderOnline(); }
   else if (a === 'again') { const k = b.dataset.k === 'ranked' ? 'ranked' : 'quick'; closeGame(); void joinQueue(k); }
   else if (!d || !net.my) return;
@@ -752,11 +819,18 @@ $('online').addEventListener('click', e => {
   else if (a === 'claim') void setResult(winFor(net.my), 'abandonment');
   else if (a === 'abort') void setResult('aborted', '');
   else if (a === 'cancel') { net.ref?.delete().catch(() => {}); closeGame(); resetBoard(); renderOnline(); }
-});
-$('online').addEventListener('keydown', e => {
-  const t = e.target as HTMLInputElement;
-  if (e.key === 'Enter' && t.id === 'jcode') void joinGame(t.value);
-  if (e.key === 'Enter' && t.id === 'nick') void saveName(t.value);
+}
+OBOXES.forEach(id => {
+  $(id).addEventListener('click', e => {
+    const b = (e.target as Element).closest<HTMLButtonElement>('[data-act]');
+    if (b && !b.disabled) onlineAct(b);
+  });
+  $(id).addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const t = e.target as HTMLInputElement;
+    if (t.id === 'nick') void saveName(t.value);
+    else if (t.id === 'jcode' || t.id === 'ngcode') { const b = t.parentElement?.querySelector<HTMLElement>('[data-act=code]'); if (b) onlineAct(b); }
+  });
 });
 setInterval(() => {
   if (mode === 'online' && net.game && !net.game.result && !/INPUT|SELECT/.test(document.activeElement?.tagName ?? '')) renderOnline();
@@ -793,8 +867,8 @@ boardEl.addEventListener('pointerup', e => {
   const t = document.elementFromPoint(e.clientX, e.clientY), sq = t?.closest<HTMLElement>('.sq');
   const to = sq?.dataset.s as Square | undefined;
   if (!(to && to !== d.from && tryMove(d.from, to, false))) {
-    render(); if (!reduceMotion && sq) sqEl(d.from)?.querySelector('.pc')?.animate([{ transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180 });
-  } else if (!reduceMotion) {
+    render(); if (mo('slide') && sq) sqEl(d.from)?.querySelector('.pc')?.animate([{ transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180 });
+  } else if (mo('slide')) {
     sqEl(to)?.querySelector('.pc')?.animate([{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
   }
 });
@@ -838,7 +912,7 @@ dlg.addEventListener('openchange', e => {
   const kind = dlgKind, v = e.detail.returnValue; dlgKind = null;
   if (kind === 'promo') {
     const pp = pendingPromo; pendingPromo = null;
-    if (pp && typeof v === 'string' && 'qrbn'.includes(v || '-')) { const r = play(game, { from: pp.from, to: pp.to, promotion: v }); after(pp.animate ? r : null); } else render();
+    if (pp && typeof v === 'string' && 'qrbn'.includes(v || '-')) { const r = play(game, { from: pp.from, to: pp.to, promotion: v }); autoHide(); after(pp.animate ? r : null); } else render();
   } else if (kind === 'over') {
     if (v === 'new') setTimeout(newGame);
     else if (v === 'again') { const k = net.game?.kind === 'ranked' ? 'ranked' : 'quick'; closeGame(); void joinQueue(k); }
@@ -873,26 +947,98 @@ pgnBtn.onclick = () => {
   try { navigator.clipboard.writeText(game.pgn()).then(() => done('Copied'), () => done('Copy blocked')); } catch { done('Copy blocked'); }
 };
 
-/* ---------- mood presets ---------- */
+/* ---------- mood presets, with colours you can override one by one ---------- */
+const colOf = (k: ColorKey): string => { const c = cfg.colors[k]; return hexOk(c) ? c : THEMES[theme]![k]; };
 function applyTheme(i: number) {
   theme = THEMES[i] ? i : 0; const t = THEMES[theme]!, st = document.documentElement.style;
-  for (const [k, cssVar] of Object.entries(THEME_VARS)) st.setProperty('--' + cssVar, t[k as keyof typeof THEME_VARS]);
-  const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]'); if (meta) meta.content = t.bg;
+  for (const [k, cssVar] of Object.entries(THEME_VARS)) st.setProperty('--' + cssVar, colOf(k as ColorKey));
+  const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]'); if (meta) meta.content = colOf('bg');
   GX = buildGround(t);
   uiSet(themesEl, 'value', String(theme));
+  COLS.forEach(([k]) => {
+    const el = $maybe<HTMLInputElement>('col-' + k);
+    if (el) { el.value = colOf(k); el.closest('.col')?.classList.toggle('custom', hexOk(cfg.colors[k])); }
+  });
 }
 themesEl.innerHTML = '<ui-segmented-control-indicator></ui-segmented-control-indicator>' + THEMES.map((t, i) => '<ui-segmented-control-item value="' + i + '" style="--sl:' + t.lt + ';--sd:' + t.dk + ';--sw:' + t.pw + ';--sb:' + t.pb + ';--sg:' + t.lw + ';--sbg:' + t.bg + '"><span class="sw" aria-hidden="true"><i>♞</i><i>♞</i></span><span class="mname">' + t.n + '</span></ui-segmented-control-item>').join('');
-themesEl.addEventListener('valuechange', e => { applyTheme(Number(e.detail.value)); save(); render(); });
-applyTheme(theme);
+themesEl.addEventListener('valuechange', e => {
+  if (e.detail.value == null || Number(e.detail.value) === theme) return;
+  cfg.colors = {}; applyTheme(Number(e.detail.value)); save(); render();
+});
+const colsEl = $('cols');
+const isColor = (k: unknown): k is ColorKey => COLS.some(([c]) => c === k);
+colsEl.innerHTML = COLS.map(([k, l]) => '<label class="col"><input type="color" id="col-' + k + '" data-col="' + k + '"><span>' + l + '</span><button type="button" class="colreset" data-colreset="' + k + '" aria-label="Reset ' + l + ' to the mood" title="Reset to the mood">↺</button></label>').join('');
+colsEl.addEventListener('input', e => {
+  const t = e.target as HTMLInputElement, k = t.dataset.col;
+  if (isColor(k)) { cfg.colors[k] = t.value; applyTheme(theme); }
+});
+colsEl.addEventListener('change', e => { if ((e.target as HTMLElement).dataset.col) { save(); render(); } });
+colsEl.addEventListener('click', e => {
+  const k = (e.target as HTMLElement).dataset?.colreset; if (!isColor(k)) return;
+  e.preventDefault(); delete cfg.colors[k]; applyTheme(theme); save(); render();
+});
+$('rescols').onclick = () => { cfg.colors = {}; applyTheme(theme); save(); render(); };
 
-/* effects: full (lights + parallax) or lite (palette and type only) */
-function applyFx(v: string | null) {
-  fx = v === 'lite' ? 'lite' : 'full';
-  document.body.classList.toggle('lite', fx === 'lite');
-  uiSet(fxEl, 'value', fx);
-  if (fx === 'lite') tiltTo(0, 0);
+/* ---------- look-and-feel settings: built from SETTINGS, applied as body classes (on/off) and CSS variables (amounts) ---------- */
+const pct = (v: number) => (v / 100).toFixed(3);
+function applyCfg() {
+  const b = document.body, st = document.documentElement.style;
+  for (const k of FLAG_KEYS) b.classList.toggle('no-' + k, !cfg[k]);
+  st.setProperty('--gxo', pct(cfg.gxAmt)); st.setProperty('--fogk', cfg.fogAmt + '%');
+  st.setProperty('--bscale', pct(cfg.bsize)); st.setProperty('--pscale', pct(cfg.psize));
+  st.setProperty('--glowk', pct(cfg.glowAmt)); st.setProperty('--glowsz', cfg.glowSize + '%'); st.setProperty('--glowsel', Math.round(cfg.glowSize * 1.38) + '%');
+  st.setProperty('--grain', pct(cfg.grainAmt)); st.setProperty('--vig', pct(cfg.vigAmt));
+  st.setProperty('--tiltk', pct(cfg.tiltAmt)); st.setProperty('--cornerop', pct(cfg.cornerOp));
+  if (!mo('tilt')) tiltTo(0, 0);
+  showEval();
+  for (const x of DEFS) {
+    const k = x.k as FlagKey | undefined;
+    if (k) uiSet($<UiSwitchElement>('set-' + k), 'checked', cfg[k]);
+    if (x.s) {
+      const sk = x.s.k as AmtKey, el = $<UiSliderElement>('set-' + sk);
+      uiSet(el, 'value', cfg[sk]);
+      el.toggleAttribute('disabled', !!k && !cfg[k]);
+      $('val-' + sk).textContent = cfg[sk] + x.s.u;
+    }
+  }
+  const curPreset = (Object.keys(PRESETS) as PresetName[]).find(p => FLAG_KEYS.every(k => cfg[k] === (PRESETS[p][k] ?? defaultFlag(k))));
+  $('presets').querySelectorAll<HTMLElement>('[data-preset]').forEach(el => el.classList.toggle('on', el.dataset.preset === curPreset));
 }
-fxEl.addEventListener('valuechange', e => { applyFx(e.detail.value); save(); });
+const defaultFlag = (k: FlagKey) => DEFS.find(x => x.k === k)?.d ?? true;
+document.querySelectorAll<HTMLElement>('[data-sec]').forEach(box => {
+  box.innerHTML = DEFS.filter(x => x.sec === box.dataset.sec).map(x => {
+    let h = '<div class="setrow' + (x.only ? ' only' : '') + '">';
+    if (x.k) h += '<label class="swrow"><ui-switch id="set-' + x.k + '" data-set="' + x.k + '"><ui-switch-thumb></ui-switch-thumb></ui-switch>' + x.t + '</label>';
+    if (x.s) h += '<div class="setslider"><div class="lvlhead"><span class="slabel">' + (x.only ? '<b>' + x.s.t + '</b>' : x.s.t) + '</span><b class="sval" id="val-' + x.s.k + '"></b></div>' +
+      '<ui-slider id="set-' + x.s.k + '" data-set="' + x.s.k + '" min="' + x.s.min + '" max="' + x.s.max + '" default-value="' + cfg[x.s.k as AmtKey] + '" aria-label="' + (x.t ? x.t + ': ' : '') + x.s.t + '">' +
+      '<ui-slider-control><ui-slider-track><ui-slider-indicator></ui-slider-indicator><ui-slider-thumb></ui-slider-thumb></ui-slider-track></ui-slider-control></ui-slider></div>';
+    return h + '</div>';
+  }).join('');
+});
+const setKey = (e: Event) => (e.target as Element).closest?.<HTMLElement>('[data-set]') ?? null;
+const setview = $('setview');
+// ui-sdk change events don't bubble, so the settings view listens in the capture phase
+setview.addEventListener('checkedchange', e => {
+  const el = setKey(e), k = el?.dataset.set, v = !!(e as CustomEvent<{ value: unknown }>).detail.value;
+  if (!isFlag(k) || cfg[k] === v) return;
+  cfg[k] = v; applyCfg(); save(); render();
+}, true);
+setview.addEventListener('valuechange', e => {
+  const el = setKey(e), k = el?.dataset.set;
+  if (!el || el.localName !== 'ui-slider' || !isAmt(k)) return;
+  const v = Math.round(Number((e as CustomEvent<{ value: unknown }>).detail.value));
+  if (cfg[k] === v) return;
+  cfg[k] = v; applyCfg();
+}, true);
+setview.addEventListener('valuecommit', e => { if (setKey(e)) save(); }, true);
+function applyPreset(p: PresetName) { for (const k of FLAG_KEYS) cfg[k] = PRESETS[p][k] ?? defaultFlag(k); applyCfg(); save(); render(); }
+$('presets').addEventListener('click', e => { const p = (e.target as Element).closest<HTMLElement>('[data-preset]')?.dataset.preset; if (isPreset(p)) applyPreset(p); });
+$<HTMLButtonElement>('resetall').onclick = e => {
+  const b = e.currentTarget as HTMLButtonElement;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to reset everything'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Reset all settings'; }, 3000); return; }
+  delete b.dataset.sure; b.textContent = 'Reset all settings';
+  cfg = defaultCfg(); applyTheme(0); applyCfg(); save(); render();
+};
 
 /* parallax: the board leans gently toward the pointer (or with the phone's tilt) */
 let tiltRaf = 0, tx = 0, ty = 0;
@@ -901,7 +1047,7 @@ function tiltTo(x: number, y: number) {
   if (tiltRaf) return;
   tiltRaf = requestAnimationFrame(() => { tiltRaf = 0; tilt.style.setProperty('--px', tx.toFixed(3)); tilt.style.setProperty('--py', ty.toFixed(3)); });
 }
-const tiltOn = () => fx === 'full' && !reduceMotion && !drag && !isFs();
+const tiltOn = () => mo('tilt') && !drag && !isFs();
 if (!reduceMotion) {
   if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
     window.addEventListener('pointermove', e => {
@@ -920,12 +1066,59 @@ if (!reduceMotion) {
     }, { passive: true });
   }
 }
-applyFx(fx);
+applyTheme(theme);
+applyCfg();
 
-/* ---------- actions: shared by the toolbar, the Play tab and the command palette ---------- */
-const usable = (id: string) => { const w = $(id).closest<HTMLElement>('ui-toolbar-button'); return !(w && (w.hasAttribute('disabled') || w.hidden)); };
+/* ---------- New game dialog: pick an opponent and options; nothing changes until Start (or Quick play / Ranked / Join) ---------- */
+let ngMode: Mode = mode, ngSide: SideChoice = choice, ngLvl = lvl, ngFlip = autoFlip;
+const inProgress = () => mode !== 'online' && game.history().length > 0 && !over;
+const ngstart = $<HTMLButtonElement>('ngstart');
+function ngShow() {
+  $('ngai').hidden = ngMode !== 'ai'; $('nglocal').hidden = ngMode !== 'local'; $('ngonline').hidden = ngMode !== 'online';
+  ngstart.hidden = ngMode === 'online';
+  ngstart.textContent = 'Start game';
+  delete ngstart.dataset.sure;
+  $('ngwarn').hidden = true;
+  if (ngMode === 'online') { void netInit(); fill($('ngonline'), ngOnlineHtml()); }
+}
+/* the first press of a button that would throw away a game in progress asks again */
+function guard(btn: HTMLElement, fn: () => void) {
+  if (!cfg.confirm || !inProgress() || btn.dataset.sure) { fn(); return; }
+  btn.dataset.sure = '1';
+  const w = $('ngwarn'); w.hidden = false;
+  const n = game.history().length;
+  w.textContent = 'This ends your current ' + (mode === 'ai' ? 'game against Stockfish' : 'pass-and-play game') + ' (' + Math.ceil(n / 2) + (n > 2 ? ' moves' : ' move') + '). Press again to continue.';
+  if (btn.id === 'ngstart') btn.textContent = 'Abandon and start';
+}
+function openNew(m?: Mode) {
+  ngMode = m ?? mode; ngSide = choice; ngLvl = lvl; ngFlip = autoFlip;
+  uiSet(ngmodeEl, 'value', ngMode); uiSet(sideEl, 'value', ngSide); uiSet(levelEl, 'value', ngLvl); uiSet(autoflipEl, 'checked', ngFlip);
+  $('lvlname').textContent = level(ngLvl).n;
+  ngShow();
+  void customElements.whenDefined('ui-dialog').then(() => { if (upgraded(cmdk) && cmdk.open) cmdk.open = false; newdlg.open = true; });
+}
+function closeNew() { if (upgraded(newdlg) && newdlg.open) newdlg.open = false; }
+const asSide = (v: string | null | undefined): SideChoice | null => v === 'w' || v === 'b' || v === 'r' ? v : null;
+const asMode = (v: string | null | undefined): Mode | null => v === 'ai' || v === 'local' || v === 'online' ? v : null;
+newdlg.addEventListener('openchange', e => { if (!e.detail.value && net.renaming) { net.renaming = false; renderOnline(); } });
+ngmodeEl.addEventListener('valuechange', e => { const m = asMode(e.detail.value); if (m && m !== ngMode) { ngMode = m; ngShow(); } });
+sideEl.addEventListener('valuechange', e => { const c = asSide(e.detail.value); if (c) ngSide = c; });
+levelEl.addEventListener('valuechange', e => { ngLvl = Math.max(1, Math.min(10, Math.round(Number(e.detail.value)) || 4)); $('lvlname').textContent = level(ngLvl).n; });
+void customElements.whenDefined('ui-slider').then(() => { levelEl.format = v => level(v).n; });
+autoflipEl.addEventListener('checkedchange', e => { ngFlip = !!e.detail.value; });
+ngstart.onclick = () => guard(ngstart, () => {
+  choice = ngSide; autoFlip = ngFlip; setLevel(ngLvl);
+  closeNew(); setMode(ngMode); autoHide();
+});
+$('modechip').onclick = $('modecard').onclick = () => openNew();
+
+/* ---------- actions: shared by the menu, the corner buttons and the command palette ---------- */
+const usable = (id: string) => {
+  const b = $(id), w = b.closest<HTMLElement>('ui-toolbar-button');
+  return w ? !(w.hasAttribute('disabled') || w.hidden) : !((b instanceof HTMLButtonElement && b.disabled) || b.hidden);
+};
 const act = {
-  new: () => { if (mode !== 'online') newGame(); },
+  new: () => openNew(),
   flip: () => { clearTimeout(flipTimer); turnBoard(!flipped); setTimeout(drawEval, 400); },
   hint: () => { if (usable('hintb') && !over && (mode === 'local' || game.turn() === me)) search('hint'); },
   undo: () => {
@@ -939,53 +1132,59 @@ const act = {
   },
   fs: () => isFs() ? exitFs() : enterFs(),
   pgn: () => pgnBtn.click(),
+  settings: () => openSettings(),
   first: () => goto(0), prev: () => goto(cur() - 1), next: () => goto(cur() + 1), last: () => goto(Infinity),
 };
 type ActKey = keyof typeof act;
 const isAct = (k: string): k is ActKey => k in act;
-$('newg').onclick = $('newg2').onclick = act.new;
+$('newg').onclick = act.new;
 $('flip').onclick = act.flip;
 $('hintb').onclick = act.hint;
 $('undo').onclick = act.undo;
 $('fs').onclick = act.fs;
 tipEl.addEventListener('payloadchange', e => { $('tbtipc').textContent = e.detail.value == null ? '' : String(e.detail.value); });
-
-uiSet(autoflipEl, 'checked', autoFlip);
-autoflipEl.addEventListener('checkedchange', e => {
-  autoFlip = !!e.detail.value; save();
-  if (mode === 'local') { const want = autoFlip ? game.turn() === 'b' : false; if (want !== flipped) turnBoard(want); }
-});
-function setLevel(v: unknown, commit: boolean) {
-  lvl = Math.max(1, Math.min(10, Math.round(Number(v)) || 4)); $('lvlname').textContent = level(lvl).n;
-  if (commit) { uiSet(levelEl, 'value', lvl); if (!searching) applyLevel(); save(); if (mode === 'ai') render(); }
+/* strength only changes when a game starts from the dialog or from the palette (which applies it to the game in progress) */
+function setLevel(v: unknown) {
+  lvl = Math.max(1, Math.min(10, Math.round(Number(v)) || 4));
+  if (!searching) applyLevel(); save(); modeLabel(); if (mode === 'ai') render();
 }
-uiSet(levelEl, 'value', lvl);
-void customElements.whenDefined('ui-slider').then(() => { levelEl.format = v => level(v).n; });
-levelEl.addEventListener('valuechange', e => setLevel(e.detail.value, false));
-levelEl.addEventListener('valuecommit', e => setLevel(e.detail.value, true));
-const asSide = (v: string | null | undefined): SideChoice | null => v === 'w' || v === 'b' || v === 'r' ? v : null;
-const asMode = (v: string | null | undefined): Mode | null => v === 'ai' || v === 'local' || v === 'online' ? v : null;
-function setSide(c: SideChoice) { choice = c; uiSet(sideEl, 'value', c); save(); newGame(); }
-uiSet(sideEl, 'value', choice);
-sideEl.addEventListener('valuechange', e => { const c = asSide(e.detail.value); if (c) setSide(c); });
-modeEl.addEventListener('valuechange', e => { const m = asMode(e.detail.value); if (m && m !== mode) setMode(m); });
-$('goonline').onclick = () => setMode('online');
-$('lvlname').textContent = level(lvl).n;
 if (/Mac|iPhone|iPad/.test(navigator.platform)) { $('kbdcmd').textContent = '⌘ K'; $('cmdbtn').setAttribute('aria-keyshortcuts', 'Meta+K'); }
+document.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'n' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if ((e.target as Element).closest?.('input,select,textarea,[contenteditable]')) return;
+  if ((upgraded(newdlg) && newdlg.open) || (upgraded(cmdk) && cmdk.open) || (upgraded(dlg) && dlg.open)) return;
+  e.preventDefault(); openNew();
+});
 
-/* ---------- menu drawer: a side panel on wide screens, a bottom sheet on phones ---------- */
+/* ---------- menu drawer: a side panel on wide screens, a bottom sheet on phones; closed until you open it ---------- */
 const narrow = matchMedia('(max-width: 700px)');
 function placeMenu() {
   if (narrow.matches) { menu.setAttribute('side', 'bottom'); menu.setAttribute('snap-points', '0.46,0.92'); menu.setAttribute('default-snap-point', '0.46'); menu.setAttribute('modal-above', '0.46'); }
   else { menu.setAttribute('side', 'right'); ['snap-points', 'default-snap-point', 'modal-above'].forEach(a => menu.removeAttribute(a)); }
 }
 placeMenu();
-narrow.addEventListener('change', () => { if (upgraded(menu)) menu.open = false; placeMenu(); });
+narrow.addEventListener('change', () => { setMenu(false); placeMenu(); });
 menu.addEventListener('openchange', e => document.body.classList.toggle('menu-open', !!e.detail.value));
-function showTab(t: string) {
-  uiSet(tabsEl, 'value', t);
-  void customElements.whenDefined('ui-drawer').then(() => { if (!menu.open) { menu.open = true; document.body.classList.add('menu-open'); } });
+function showView(v: 'main' | 'settings') { $('mainview').hidden = v !== 'main'; setview.hidden = v !== 'settings'; }
+function openMenu(tab?: string) {
+  showView('main');
+  if (tab) uiSet(tabsEl, 'value', tab);
+  void customElements.whenDefined('ui-drawer').then(() => { if (!menu.open) setMenu(true); });
 }
+const showTab = openMenu;
+function openSettings(tab?: string) {
+  if (tab) uiSet(settabsEl, 'value', tab);
+  showView('settings');
+  void customElements.whenDefined('ui-drawer').then(() => { if (!menu.open) setMenu(true); });
+}
+$('setbtn').onclick = () => openSettings();
+/* auto-hide: your own move, a tap on the empty space around the board, or starting a game closes the menu */
+// setting .open from code doesn't fire openchange, so keep body.menu-open in step here
+function setMenu(v: boolean) { if (upgraded(menu)) menu.open = v; document.body.classList.toggle('menu-open', v); }
+function autoHide() { if (cfg.autohide && upgraded(menu) && menu.open) setMenu(false); }
+// capture phase: the board re-renders on pointerdown, which detaches e.target before it could bubble here
+stage.addEventListener('pointerdown', e => { if (!(e.target as Element).closest('.boardcol')) autoHide(); }, true);
+$('setback').onclick = () => showView('main');
 
 /* ---------- command palette (ui-sdk Command in a Dialog, Ctrl/⌘+K) ---------- */
 type CmdItem = { value: string; label: string; disabled?: boolean; keywords?: string[]; items?: CmdItem[] };
@@ -995,7 +1194,7 @@ function commands(): CmdGroup[] {
   const pick = (on: boolean, v: string, label: string): CmdItem => ({ value: v, label: (on ? '● ' : '○ ') + label });
   return [
     { type: 'group', label: 'Game', items: [
-      { value: 'new', label: 'New game', disabled: online },
+      { value: 'new', label: 'New game…', keywords: ['mode', 'start', 'restart'] },
       { value: 'undo', label: 'Take back move', disabled: online || !usable('undo') },
       { value: 'hint', label: 'Hint: ask Stockfish', disabled: online || !usable('hintb') },
       { value: 'flip', label: 'Flip board', keywords: ['rotate', 'turn'] },
@@ -1007,27 +1206,27 @@ function commands(): CmdGroup[] {
       { value: 'next', label: 'Next move', disabled: viewPly === null },
       { value: 'last', label: 'Go to current position', disabled: viewPly === null }] },
     { type: 'group', label: 'Play', items: [
-      { value: 'mode', label: 'Game mode…', keywords: ['online', 'two players', 'stockfish'], items: [
-        pick(mode === 'ai', 'mode:ai', 'vs Stockfish'), pick(mode === 'local', 'mode:local', 'Two players'), pick(online, 'mode:online', 'Online')] },
-      { value: 'side', label: 'Play as…', keywords: ['colour', 'color', 'white', 'black'], disabled: mode !== 'ai', items: [
-        pick(choice === 'w', 'side:w', 'White'), pick(choice === 'b', 'side:b', 'Black'), pick(choice === 'r', 'side:r', 'Random')] },
-      { value: 'lvl', label: 'Strength…', keywords: ['level', 'difficulty', 'elo'], disabled: mode !== 'ai', items: LEVELS.map((L, i) => pick(lvl === i + 1, 'lvl:' + (i + 1), (i + 1) + ' · ' + L.n)) }] },
+      { value: 'mode', label: 'Switch mode…', keywords: ['online', 'two players', 'pass and play', 'stockfish', 'game mode'], items: [
+        pick(mode === 'ai', 'mode:ai', 'vs Stockfish'), pick(mode === 'local', 'mode:local', 'Pass & play'), pick(online, 'mode:online', 'Online')] },
+      { value: 'lvl', label: 'Stockfish strength…', keywords: ['level', 'difficulty', 'elo'], disabled: mode !== 'ai', items: LEVELS.map((L, i) => pick(lvl === i + 1, 'lvl:' + (i + 1), (i + 1) + ' · ' + L.n)) }] },
     { type: 'group', label: 'Look', items: [
       { value: 'mood', label: 'Mood…', keywords: ['theme', 'colours', 'colors'], items: THEMES.map((t, i) => pick(theme === i, 'mood:' + i, t.n)) },
-      { value: 'fx:' + (fx === 'full' ? 'lite' : 'full'), label: fx === 'full' ? 'Effects: switch to Lite' : 'Effects: switch to Full', keywords: ['performance', 'lights', 'motion'] }] },
-    { type: 'group', label: 'Panel', items: ([['play', 'Play'], ['moves', 'Moves'], ['online', 'Online'], ['settings', 'Settings']] as const).map(([v, l]) => ({ value: 'tab:' + v, label: 'Show ' + l + ' tab' })) },
+      { value: 'preset', label: 'Quick look…', keywords: ['effects', 'performance', 'lite', 'minimal', 'full'], items: ([['full', 'Full'], ['lite', 'Lite'], ['minimal', 'Minimal']] as const).map(([v, l]) => ({ value: 'preset:' + v, label: l })) },
+      { value: 'toggle', label: 'Turn an effect on or off…', keywords: ['settings', 'toggle', 'switch'], items: DEFS.flatMap(x => isFlag(x.k) ? [pick(cfg[x.k], 'toggle:' + x.k, x.t ?? x.k)] : []) },
+      { value: 'settings', label: 'Open settings', keywords: ['preferences', 'options', 'customise', 'customize'] }] },
+    { type: 'group', label: 'Panel', items: [{ value: 'tab:moves', label: 'Show moves' }, ...(online ? [{ value: 'tab:online', label: 'Show online games, lobbies and leaderboard' }] : [])] },
   ];
 }
 function runCmd(v: string) {
   const [k = '', arg] = v.split(':');
-  if (isAct(k) && !arg) { act[k](); return true; }
+  if (isAct(k) && !arg) { act[k](); return k !== 'new'; }
   if (!arg) return false;
-  if (k === 'mode') { const m = asMode(arg); if (m && m !== mode) setMode(m); }
-  else if (k === 'side') { const c = asSide(arg); if (c) setSide(c); }
-  else if (k === 'lvl') setLevel(arg, true);
-  else if (k === 'mood') { applyTheme(Number(arg)); save(); render(); }
-  else if (k === 'fx') { applyFx(arg); save(); }
-  else if (k === 'tab') showTab(arg);
+  if (k === 'mode') { const m = asMode(arg); if (m) openNew(m); return false; }
+  else if (k === 'lvl') setLevel(arg);
+  else if (k === 'mood') { cfg.colors = {}; applyTheme(Number(arg)); save(); render(); }
+  else if (k === 'preset') { if (isPreset(arg)) applyPreset(arg); }
+  else if (k === 'toggle') { if (isFlag(arg)) { cfg[arg] = !cfg[arg]; applyCfg(); save(); render(); } }
+  else if (k === 'tab') openMenu(arg);
   else return false;
   return true;
 }
@@ -1049,6 +1248,7 @@ cmd.addEventListener('pageschange', e => {
   const pg = e.detail.value, top = pg[pg.length - 1], it = commands().flatMap(g => g.items).find(x => x.value === top);
   $('cmdcrumb').textContent = it ? '> ' + it.label.replace('…', '') + ' >' : '>';
 });
+// mode:* and New game open the New game dialog, which closes the palette itself
 cmd.addEventListener('action', e => { if (runCmd(e.detail.value)) cmdk.open = false; });
 
-setMode(mode);
+setMode(mode, true);
