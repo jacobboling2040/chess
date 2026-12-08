@@ -10,7 +10,8 @@ import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { level } from './levels';
 import { cmdCtl, newCtl } from './controllers';
 import { NewGameOnline } from './Online';
-import { S, cmdCrumb, commandData, emit, glyph, ngSetMode, onDlgChange, onNewChange, runCmd, setCmdOpen, startNew } from './store';
+import { Piece } from './Board';
+import { S, cmdCrumb, commandData, emit, ngSetMode, onDlgChange, onNewChange, runCmd, setCmdOpen, startNew } from './store';
 import type { Mode, SideChoice } from './types';
 
 const asMode = (v: string | null | undefined): Mode | null => v === 'ai' || v === 'local' || v === 'online' ? v : null;
@@ -128,7 +129,7 @@ export function GameDialog() {
           <div className="promo">
             {(['q', 'r', 'b', 'n'] as const).map(t => (
               <DialogClose key={t} value={t} aria-label={'Promote to ' + PROMO_NAMES[t]}>
-                <span className={'pc ' + d.color}>{glyph(t)}</span><span className="pl">{PROMO_NAMES[t]}</span>
+                <Piece c={d.color} t={t} /><span className="pl">{PROMO_NAMES[t]}</span>
               </DialogClose>
             ))}
           </div>
