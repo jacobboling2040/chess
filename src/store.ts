@@ -9,6 +9,8 @@ import { LEVELS, level } from './levels';
 import { THEMES, THEME_VARS, buildGround } from './themes';
 import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
+import * as packs from './packs';
+import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
 import type { Db, DocHandle, Snap } from './online-db';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
@@ -18,8 +20,7 @@ export type OnlineSection = 'games' | 'lobbies' | 'board';
 export type DlgAction = { v: string; label: string; pri?: boolean };
 export type Dlg = { kind: 'promo'; title: string; desc: string; color: Color } | { kind: 'over'; title: string; desc: string; actions: DlgAction[] };
 
-const GLYPH: Record<PieceSymbol, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
-export const glyph = (t: PieceSymbol) => GLYPH[t] + '︎';
+export { glyph } from './packs';
 export const FILES = 'abcdefgh';
 const ENGINE_URL = import.meta.env.BASE_URL + 'stockfish.asm.js';
 export const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -189,30 +190,87 @@ export function render(anim?: Anim) {
   emit();
   if (anim && mo('slide')) animateMove(anim);
 }
-/* slide the moved piece (and castling rook) from its old square; fade out a captured piece */
-function slide(from: string, to: string, ms: number) {
-  const a = sqEl(from), b = sqEl(to), pc = b?.querySelector<HTMLElement>('.pc:not(.ghost)'), gl = b?.querySelector<HTMLElement>('.glow');
-  if (!a || !b || !pc) return;
-  const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), dx = ra.left - rb.left, dy = ra.top - rb.top;
-  const opt: KeyframeAnimationOptions = { duration: ms, easing: 'cubic-bezier(.22,.8,.3,1)' };
+/* ---------- piece sets and animation styles (definitions and checks live in packs.ts) ---------- */
+export const curSet = () => findSet(S.cfg.pieces);
+export const curAnim = () => findAnim(S.cfg.anim);
+const applyPieces = () => packs.applySetCss(curSet());
+export function pickPieces(id: string) { if (!SETS.some(s => s.id === id)) return; S.cfg.pieces = id; applyPieces(); save(); emit(); }
+export function pickAnim(id: string) {
+  if (!ANIMS.some(a => a.id === id)) return;
+  S.cfg.anim = id; save();
+  // show it off: replay the last move
+  const h = S.game.history({ verbose: true }), last = h[h.length - 1];
+  if (S.viewPly === null && last) render(last); else emit();
+}
+/** Select what was just added (the last set and the last style). */
+export function pickAdded(added: Added[]) {
+  const p = added.filter(x => x.kind === 'pieces').pop(), a = added.filter(x => x.kind === 'anim').pop();
+  if (p) pickPieces(p.id);
+  if (a) pickAnim(a.id);
+  if (!p && !a) emit();
+}
+export function removePack(kind: Added['kind'], id: string) {
+  packs.removePack(kind, id);
+  if (kind === 'pieces' && S.cfg.pieces === id) pickPieces('glyph');
+  else if (kind === 'anim' && S.cfg.anim === id) pickAnim('slide');
+  else emit();
+}
+/* for code: window.chessApp.addPieceSet({…}) / addAnimation({…}) / addPack(…); or set window.chessPacks = […] before the app loads.
+   These last for the page load; Settings and .json imports are the ones kept in the browser. */
+const fromCode = (fn: () => Added[]) => { const r = fn(); if (r.some(x => x.id === S.cfg.pieces)) applyPieces(); emit(); return r.map(x => x.id); };
+declare global { interface Window { chessApp?: unknown; chessPacks?: unknown } }
+window.chessApp = {
+  addPieceSet: (d: unknown) => fromCode(() => [{ kind: 'pieces', id: packs.addPieceSet(d, false) }])[0],
+  addAnimation: (d: unknown) => fromCode(() => [{ kind: 'anim', id: packs.addAnimation(d, false) }])[0],
+  addPack: (d: unknown) => fromCode(() => packs.addPack(d, false)),
+  usePieceSet: pickPieces, useAnimation: pickAnim,
+  get pieceSets() { return SETS.map(s => ({ id: s.id, name: s.name, kind: s.kind })); },
+  get animations() { return ANIMS.map(a => ({ id: a.id, name: a.name })); },
+};
+if (Array.isArray(window.chessPacks)) for (const d of window.chessPacks) try { packs.addPack(d, false); } catch (e) { console.error('chessPacks:', e); }
+
+/* a copy of a piece (the captured one, or the mover at its old square), added outside React; it removes itself when its animation ends */
+function ghost(host: HTMLElement | null, c: Color, t: PieceSymbol, p: ReturnType<typeof part>, ctx: AnimCtx, ms: number) {
+  if (!host || !p) return;
+  const g = pieceEl(curSet(), c, t, 'ghost'); host.appendChild(g);
+  const a = runPart(g, p, ctx, ms, { fill: 'forwards' }), rm = () => g.remove();
+  if (a) { a.onfinish = rm; a.oncancel = rm; } else setTimeout(rm, ms + 200);
+}
+/* a piece dropped by drag starts its move animation where the pointer let go, not at its old square */
+let drop: { x: number; y: number; t: number } | null = null;
+export const setDrop = (x: number, y: number) => { drop = { x, y, t: Date.now() }; };
+export const clearDrop = () => { drop = null; };
+function geo(from: string, to: string, fromDrop = false) {
+  const a = sqEl(from), b = sqEl(to);
+  if (!a || !b) return null;
+  const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+  if (fromDrop && drop) return { a, b, ctx: moveCtx(drop.x - (rb.left + rb.width / 2), drop.y - (rb.top + rb.height / 2), rb.width) };
+  return { a, b, ctx: moveCtx(ra.left - rb.left, ra.top - rb.top, rb.width) };
+}
+/* bring the moved piece (and castling rook) in from its old square, in the current animation style */
+function slide(from: string, to: string, ms: number, fromDrop = false) {
+  const g = geo(from, to, fromDrop), pc = g?.b.querySelector<HTMLElement>('.pc:not(.ghost)'), gl = g?.b.querySelector<HTMLElement>('.glow');
+  if (!g || !pc) return;
+  const st = curAnim(), mv = part(st, 'move'), { dx, dy } = g.ctx;
   pc.style.zIndex = '5';
-  pc.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(1.08)' }, { transform: 'translate(0,0) scale(1)' }], opt).onfinish = () => { pc.style.zIndex = ''; };
-  // the piece's light travels with it, flaring a little while it moves
-  gl?.animate([{ transform: 'translate(calc(-50% + ' + dx + 'px),calc(-50% + ' + dy + 'px)) scale(1.15)', opacity: 1 }, { transform: 'translate(-50%,-50%) scale(1)' }], opt);
+  const a = runPart(pc, mv, g.ctx, ms), done = () => { pc.style.zIndex = ''; };
+  if (a) { a.onfinish = done; a.oncancel = done; } else done();
+  const t = pc.dataset.p;
+  if (t) ghost(g.a, t[0] as Color, t[1] as PieceSymbol, part(st, 'leave'), g.ctx, ms);
+  // the piece's light travels with it, flaring a little while it moves (or fades in where it lands)
+  if (st.light === 'fade') gl?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' });
+  else if (st.light === 'follow') gl?.animate([{ transform: 'translate(calc(-50% + ' + dx + 'px),calc(-50% + ' + dy + 'px)) scale(1.15)', opacity: 1 }, { transform: 'translate(-50%,-50%) scale(1)' }],
+    { duration: ms, easing: mv && typeof mv !== 'function' && mv.easing ? mv.easing : 'cubic-bezier(.22,.8,.3,1)' });
 }
 function animateMove(m: Move) {
-  const dist = Math.hypot(FILES.indexOf(m.from[0]!) - FILES.indexOf(m.to[0]!), Number(m.from[1]) - Number(m.to[1]));
-  const ms = Math.round((170 + dist * 28) * 100 / S.cfg.speed);
+  const dropped = !!drop && Date.now() - drop.t < 500; if (!dropped) drop = null;   // a stale drop (say, after the promotion dialog) is ignored
+  const dist = dropped ? 0 : Math.hypot(FILES.indexOf(m.from[0]!) - FILES.indexOf(m.to[0]!), Number(m.from[1]) - Number(m.to[1]));
+  const ms = Math.round((170 + dist * 28) * 100 / S.cfg.speed * curAnim().durationScale);
   if (m.captured && S.cfg.capfx) {
-    const at = m.isEnPassant() ? m.to[0]! + m.from[1]! : m.to, host = sqEl(at);
-    if (host) {
-      // added outside React: it only lives for the length of the animation
-      const g = document.createElement('span'); g.className = 'pc ghost ' + (m.color === 'w' ? 'b' : 'w'); g.textContent = glyph(m.captured);
-      host.appendChild(g);
-      g.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, offset: .55, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.55) rotate(-12deg)' }], { duration: ms + 160, easing: 'ease-in', fill: 'forwards' }).onfinish = () => g.remove();
-    }
+    const at = m.isEnPassant() ? m.to[0]! + m.from[1]! : m.to, g = geo(m.from, m.to);
+    if (g) ghost(sqEl(at), other(m.color), m.captured, part(curAnim(), 'capture'), g.ctx, ms + 160);
   }
-  slide(m.from, m.to, ms);
+  slide(m.from, m.to, ms, dropped); drop = null;
   if (m.isKingsideCastle()) slide('h' + m.from[1], 'f' + m.from[1], ms + 60);
   if (m.isQueensideCastle()) slide('a' + m.from[1], 'd' + m.from[1], ms + 60);
   if (m.promotion) sqEl(m.to)?.querySelector('.pc:not(.ghost)')?.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.8) drop-shadow(0 0 8px gold)' }, { filter: 'brightness(1)' }], { duration: 500, delay: ms });
@@ -305,7 +363,8 @@ export function newGame() {
   if (S.mode === 'ai' && S.ready && S.me === 'b') search('move');
 }
 function intro() {
-  dom.board?.querySelectorAll('.pc').forEach((pc, i) => pc.animate([{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: (i % 16) * 18, easing: 'ease-out', fill: 'backwards' }));
+  const p = part(curAnim(), 'intro'), sq = dom.board?.querySelector<HTMLElement>('.sq')?.offsetWidth ?? 60, ctx = moveCtx(0, 0, sq);
+  dom.board?.querySelectorAll<HTMLElement>('.pc').forEach((pc, i) => runPart(pc, p, ctx, 300, { delay: (i % 16) * 18, fill: 'backwards' }));
 }
 /** The board mounted: play an intro that was asked for before it existed. */
 export function boardMounted() { if (introPending) { introPending = false; intro(); } }
@@ -693,7 +752,7 @@ export const curPreset = () => (Object.keys(PRESETS) as PresetName[]).find(p => 
 export function applyPreset(p: PresetName) { for (const k of FLAG_KEYS) S.cfg[k] = PRESETS[p][k] ?? defaultFlag(k); applyCfg(); save(); emit(); }
 export function setFlag(k: FlagKey, v: boolean) { if (S.cfg[k] === v) return; S.cfg[k] = v; applyCfg(); save(); emit(); }
 export function setAmt(k: keyof Cfg, v: number) { if (S.cfg[k] === v) return; (S.cfg as Record<string, unknown>)[k] = v; applyCfg(); emit(); }
-export function resetAll() { S.cfg = defaultCfg(); applyTheme(0); applyCfg(); save(); emit(); }
+export function resetAll() { S.cfg = defaultCfg(); applyTheme(0); applyCfg(); applyPieces(); save(); emit(); }
 
 /* parallax: the board leans gently toward the pointer (or with the phone's tilt) */
 let tiltRaf = 0, tx = 0, ty = 0;
@@ -725,6 +784,7 @@ if (!reduceMotion) {
 }
 applyTheme(S.theme);
 applyCfg();
+applyPieces();
 
 /* ---------- New game dialog: pick an opponent and options; nothing changes until Start (or Quick play / Ranked / Join) ---------- */
 const inProgress = () => S.mode !== 'online' && S.game.history().length > 0 && !S.over;
@@ -889,6 +949,8 @@ export function commands(): CmdGroup[] {
     { type: 'group', label: 'Look', items: [
       { value: 'mood', label: 'Mood…', keywords: ['theme', 'colours', 'colors'], items: THEMES.map((t, i) => pick(S.theme === i, 'mood:' + i, t.n)) },
       { value: 'preset', label: 'Quick look…', keywords: ['effects', 'performance', 'lite', 'minimal', 'full'], items: ([['full', 'Full'], ['lite', 'Lite'], ['minimal', 'Minimal']] as const).map(([v, l]) => ({ value: 'preset:' + v, label: l })) },
+      { value: 'pieces', label: 'Piece set…', keywords: ['pieces', 'style', 'images', 'pixel', 'letters'], items: SETS.map(s => pick(curSet().id === s.id, 'pieces:' + s.id, s.name)) },
+      { value: 'anim', label: 'Animation style…', keywords: ['animation', 'motion', 'hop', 'snap', 'blink'], items: ANIMS.map(a => pick(curAnim().id === a.id, 'anim:' + a.id, a.name)) },
       { value: 'toggle', label: 'Turn an effect on or off…', keywords: ['settings', 'toggle', 'switch'], items: DEFS.flatMap(x => isFlag(x.k) ? [pick(S.cfg[x.k], 'toggle:' + x.k, x.t ?? x.k)] : []) },
       { value: 'settings', label: 'Open settings', keywords: ['preferences', 'options', 'customise', 'customize'] }] },
     { type: 'group', label: 'Panel', items: [{ value: 'tab:moves', label: 'Show moves' }, ...(online ? [{ value: 'tab:online', label: 'Show online games, lobbies and leaderboard' }] : [])] },
@@ -909,6 +971,8 @@ export function runCmd(v: string): boolean {
   else if (k === 'mood') { S.cfg.colors = {}; applyTheme(Number(arg)); save(); emit(); }
   else if (k === 'preset') { if (isPreset(arg)) applyPreset(arg); }
   else if (k === 'toggle') { if (isFlag(arg)) setFlag(arg, !S.cfg[arg]); }
+  else if (k === 'pieces') pickPieces(arg);
+  else if (k === 'anim') pickAnim(arg);
   else if (k === 'tab') openMenu(arg);
   else return false;
   return true;

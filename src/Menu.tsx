@@ -12,6 +12,7 @@ import { THEMES } from './themes';
 import { COLS, DEFS, hexOk, type AmtKey, type FlagKey, type Section } from './settings';
 import { cmdCtl, menuCtl, newCtl, tipCtl } from './controllers';
 import { OnlineGame, OnlinePanel } from './Online';
+import { AnimPicker, PiecesPanel } from './Packs';
 import {
   S, act, applyPreset, colOf, copyPgn, curPreset, emit, goto, hintOff, isMac, modeLabel, resetAll, resetColors, save, setAmt, setColor,
   setFlag, setMenu, showView, statusText, undoOff, pickMood,
@@ -160,6 +161,7 @@ function SettingsView() {
         <TabsList aria-label="Settings section">
           <TabsIndicator />
           <TabsTab value="look">Colour</TabsTab>
+          <TabsTab value="pieces">Pieces</TabsTab>
           <TabsTab value="board">Board</TabsTab>
           <TabsTab value="light">Light</TabsTab>
           <TabsTab value="motion">Motion</TabsTab>
@@ -189,9 +191,10 @@ function SettingsView() {
           </div>
           <button onClick={resetColors}>Reset colours to the mood</button>
         </TabsPanel>
+        <TabsPanel value="pieces" keepMounted><PiecesPanel /></TabsPanel>
         <TabsPanel value="board" keepMounted><SettingRows sec="board" /></TabsPanel>
         <TabsPanel value="light" keepMounted><SettingRows sec="light" /></TabsPanel>
-        <TabsPanel value="motion" keepMounted><SettingRows sec="motion" /></TabsPanel>
+        <TabsPanel value="motion" keepMounted><AnimPicker /><SettingRows sec="motion" /></TabsPanel>
         <TabsPanel value="ui" keepMounted>
           <SettingRows sec="ui" />
           <div className="keys">

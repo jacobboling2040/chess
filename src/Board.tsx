@@ -1,6 +1,12 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Color, Move, PieceSymbol, Square } from 'chess.js';
-import { FILES, S, boardMounted, canMove, dom, emit, evalTitle, glyph, goto, mo, plateName, plateStat, posAt, render, setDragging, side, sqEl, sqName, tryMove } from './store';
+import { FILES, S, boardMounted, canMove, curSet, dom, emit, evalTitle, goto, mo, plateName, plateStat, posAt, render, setDragging, setDrop, clearDrop, side, sqEl, sqName, tryMove } from './store';
+import { pieceChar, pieceEl } from './packs';
+
+/** A piece in the current set. data-p picks its image when the set is made of images (see packs.applySetCss). */
+export function Piece({ c, t }: { c: Color; t: PieceSymbol }) {
+  return <span className={'pc ' + c} data-p={c + t}>{pieceChar(curSet(), t)}</span>;
+}
 
 let drag: { from: Square; el: HTMLSpanElement; moved: boolean; x: number; y: number } | null = null;
 
@@ -13,7 +19,7 @@ function onDown(e: ReactPointerEvent<HTMLDivElement>) {
   if (p && p.color === side()) {
     S.sel = s; render();
     // the dragged piece follows the pointer outside React, so a drag never re-renders the board
-    const el = document.createElement('span'); el.className = 'pc ' + p.color + ' drag'; el.textContent = glyph(p.type);
+    const el = pieceEl(curSet(), p.color, p.type, 'drag');
     const anyPc = dom.board?.querySelector('.pc');
     if (anyPc) el.style.fontSize = getComputedStyle(anyPc).fontSize;
     drag = { from: s, el, moved: false, x: e.clientX, y: e.clientY };
@@ -38,10 +44,10 @@ function onUp(e: ReactPointerEvent) {
   if (!d.moved) return;
   const t = document.elementFromPoint(e.clientX, e.clientY), sq = t?.closest<HTMLElement>('.sq');
   const to = sq?.dataset.s as Square | undefined;
-  if (!(to && to !== d.from && tryMove(d.from, to, false))) {
-    render(); if (mo('slide') && sq) sqEl(d.from)?.querySelector('.pc')?.animate([{ transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180 });
-  } else if (mo('slide')) {
-    sqEl(to)?.querySelector('.pc')?.animate([{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
+  // a legal drop plays the animation style from where the pointer let go
+  if (to && to !== d.from) setDrop(e.clientX, e.clientY);
+  if (!(to && to !== d.from && tryMove(d.from, to, true))) {
+    clearDrop(); render(); if (mo('slide') && sq) sqEl(d.from)?.querySelector('.pc')?.animate([{ transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180 });
   }
 }
 function onCancel() { if (drag) { endDrag(); render(); } }
@@ -73,7 +79,7 @@ function Squares() {
         {gx && <span className="gx" aria-hidden="true">{gx}</span>}
         {c === 0 && <span className="co r">{s[1]}</span>}
         {r === 7 && <span className="co f">{s[0]}</span>}
-        {p && <><i className={'glow ' + p.color} /><span className={'pc ' + p.color}>{glyph(p.type)}</span></>}
+        {p && <><i className={'glow ' + p.color} /><Piece c={p.color} t={p.type} /></>}
       </div>,
     );
   }
@@ -93,7 +99,7 @@ function Plate({ c, hist, toMove }: { c: Color; hist: Move[]; toMove: Color }) {
   return (
     <div className={'plate' + (!S.over && toMove === c ? ' turn' : '')} data-c={c} aria-label={label}>
       <span className="pdot" /><span className="pname">{name}</span><span className="pstat">{plateStat(c, toMove)}</span>
-      <span className="pcaps">{caps.map(glyph).join('')}</span><span className="padv">{adv > 0 ? '+' + adv : ''}</span>
+      <span className="pcaps">{caps.map((t, i) => <Piece key={i} c={o} t={t} />)}</span><span className="padv">{adv > 0 ? '+' + adv : ''}</span>
     </div>
   );
 }

@@ -47,7 +47,8 @@ export type FlagKey = Extract<Def, { k: string }>['k'];
 export type AmtKey = Extract<Def, { s: Slider }>['s']['k'];
 export type ColorKey = keyof typeof THEME_VARS;
 
-export type Cfg = Record<FlagKey, boolean> & Record<AmtKey, number> & { colors: Partial<Record<ColorKey, string>> };
+/** pieces / anim: ids of the piece set and animation style (see packs.ts). */
+export type Cfg = Record<FlagKey, boolean> & Record<AmtKey, number> & { colors: Partial<Record<ColorKey, string>>; pieces: string; anim: string };
 
 /** Widened view of a setting, for code that loops over all of them. */
 export const DEFS: readonly SettingDef[] = SETTINGS;
@@ -65,7 +66,7 @@ export const PRESETS: Record<PresetName, Partial<Record<FlagKey, boolean>>> = {
 export const isPreset = (p: unknown): p is PresetName => p === 'full' || p === 'lite' || p === 'minimal';
 
 export function defaultCfg(): Cfg {
-  const c: Record<string, unknown> = { colors: {} };
+  const c: Record<string, unknown> = { colors: {}, pieces: 'glyph', anim: 'slide' };
   for (const x of DEFS) { if (x.k) c[x.k] = x.d; if (x.s) c[x.s.k] = x.s.d; }
   return c as Cfg;
 }
@@ -78,6 +79,9 @@ export function loadCfg(saved: unknown, legacyFx: unknown): Cfg {
     for (const k of FLAG_KEYS) if (typeof s[k] === 'boolean') cfg[k] = s[k];
     for (const k of AMT_KEYS) if (typeof s[k] === 'number') cfg[k] = s[k];
     if (s.colors && typeof s.colors === 'object') cfg.colors = s.colors as Cfg['colors'];
+    // kept even if that set isn't registered yet: one added from code may arrive after the settings load
+    if (typeof s.pieces === 'string') cfg.pieces = s.pieces;
+    if (typeof s.anim === 'string') cfg.anim = s.anim;
   } else if (legacyFx === 'lite') Object.assign(cfg, PRESETS.lite);
   return cfg;
 }

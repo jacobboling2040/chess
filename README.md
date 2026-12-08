@@ -22,6 +22,8 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone picks Online in the New game dialog |
 | `src/firebase-config.ts` | Your Firebase web config |
 | `src/settings.ts` | The look-and-feel settings (every switch and slider), presets and colour overrides |
+| `src/packs.ts` | Piece sets and animation styles: the built-ins, checks for custom ones, JSON packs, image import, and how styles play |
+| `src/Packs.tsx` | Settings › Pieces, and the animation style picker and editor in Settings › Motion |
 | `src/levels.ts`, `src/themes.ts`, `src/types.ts`, `src/icons.tsx`, `src/controllers.ts` | Strength presets, mood presets, Firestore document types, icons, ui-sdk controllers |
 | `src/style.css` | Styles |
 | `public/stockfish.asm.js` | Stockfish 10, the asm.js build. It runs in a Web Worker (GPLv3, see `public/stockfish.COPYING`) |
@@ -38,7 +40,62 @@ vs Stockfish and Pass & play work with no setup. Online play needs a Firebase pr
 - **The mode button** (top right, also the **N** key) opens **New game**: pick Stockfish, Pass & play or Online and its options. Nothing changes until you press **Start game**, and it asks before throwing away a game in progress. Quick play and Ranked start straight from the dialog's Online pane.
 - **☰** opens the menu: what you're playing, Take back / Hint, the move list, and (when online) your games, lobbies and the leaderboard. It hides again when you move or tap beside the board.
 - **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
+- **Settings › Pieces** picks the piece set (Glyphs, Letters, Pixel, or your own); **Settings › Motion** picks the animation style (Slide, Hop, Snap, Blink, or your own). Both are in the command palette too.
 - **Ctrl/⌘ K** opens the command palette.
+
+## Custom piece sets and animations
+
+Anything added from Settings is kept in this browser (`localStorage`). Custom piece sets have a **↓** button that downloads them as a `.json` pack you can share; that file can be imported on any other browser.
+
+### Piece sets
+
+In **Settings › Pieces › Add your own piece set**:
+
+- **Image files.** Pick 12 images whose names say the piece: `wK.svg`, `bN.png`, `white-knight.png`, `black_queen.webp`, or Wikimedia's `Chess_klt45.svg`. Six colourless images (`king.svg`, `queen.svg`…) make one set that's tinted with the mood's piece colours. Tick **Colour the pieces with the mood** to tint any one-colour silhouettes. SVGs are stored as they are (300 KB max each); other images are scaled down to 160 px.
+- **A URL pattern**, such as `https://example.com/pieces/{c}{P}.svg`. `{c}` becomes `w`/`b`, `{P}` becomes `K Q R B N P`, `{p}` is the same in lower case, `{color}` becomes `white`/`black`, and `{piece}` becomes `king`, `queen`… Tinted URL sets need the server to send CORS headers, because CSS masks load in CORS mode.
+- **A `.json` pack:**
+
+```json
+{ "type": "pieces", "name": "My set", "tint": false, "scale": 1,
+  "pieces": { "wK": "https://…/wK.svg", "wQ": "…", "…": "…", "bP": "…" } }
+```
+
+`pieces` can also have the six colourless keys `K Q R B N P`, which turns on `tint`. Instead of `pieces`, a pack can give `"url": "<pattern>"`, or `"chars": {"k": "K", "q": "Q", …}` with an optional `"font"` for a set drawn from text. `scale` (0.3 to 1.6) sizes the pieces within their squares.
+
+### Animation styles
+
+**Settings › Motion › Make your own animation** opens an editor with a copy of the selected style. Change it, then press **Save style**. Saving again under the same name overwrites it. A style has up to four parts, and each part is a list of [Web Animations keyframes](https://developer.mozilla.org/docs/Web/API/Web_Animations_API/Keyframe_Formats) with an optional `easing` and `duration` (ms):
+
+| Part | Plays on | |
+|---|---|---|
+| `move` | the moved piece, on its new square | it starts `{dx}`,`{dy}` px away, so the first keyframe usually translates by that |
+| `leave` | a copy of the piece on the square it left | for vanish-and-reappear styles |
+| `capture` | the piece that was taken | |
+| `intro` | every piece, when a new game starts | staggered automatically |
+
+String values can use the tokens `{dx}` `{dy}` (start offset, px), `{sq}` (square size, px), `{dist}` (squares travelled) and `{lift}` (a hop height, px). Combine them with `calc()`, for example `"translate(calc({dx}px * .5), calc({dy}px * .5 - {lift}px))"`. Allowed keyframe keys: `offset`, `easing`, `composite`, `transform`, `opacity`, `filter`, `scale`, `rotate`, `translate`.
+
+```json
+{ "type": "animation", "name": "Wobble", "about": "Spins in", "durationScale": 1.5, "light": "follow",
+  "move": { "easing": "ease-out", "frames": [
+    { "transform": "translate({dx}px,{dy}px) rotate(-180deg) scale(.5)" }, { "transform": "none" } ] } }
+```
+
+`durationScale` stretches the move time, which still follows the Speed slider. `light` says what the piece's light does: `follow` (slides with the piece), `fade` (fades in where it lands) or `none`. Any part you leave out (other than `leave`) uses Slide's. The Animate moves, Capture effect and Pieces drop in switches still turn the parts off.
+
+### From code
+
+The app exposes `window.chessApp`. Anything registered this way lasts for the page load only, so register it on every load:
+
+```js
+chessApp.addPieceSet({ name: 'Mine', url: '/pieces/{c}{P}.svg' });          // returns the new id
+chessApp.addAnimation({ id: 'spin', name: 'Spin',                            // a part can be a function returning an Animation
+  move: (el, { dx, dy, ms }) => el.animate([{ transform: `translate(${dx}px,${dy}px) rotate(-1turn)` }, { transform: 'none' }], { duration: ms }) });
+chessApp.addPack([...]);  chessApp.usePieceSet('spin');  chessApp.useAnimation('spin');
+chessApp.pieceSets; chessApp.animations;                                     // what's registered
+```
+
+Or set `window.chessPacks = [ … ]` before the app script runs. A saved choice that refers to a set registered from code is remembered, and applies once that set is registered.
 
 ## 1. Set up Firebase (free Spark plan)
 
