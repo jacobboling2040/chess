@@ -118,7 +118,7 @@ function SettingRows({ sec }: { sec: Section }) {
             {k && <label className="swrow"><Switch checked={cfg[k]} onCheckedChange={v => setFlag(k, v)}><SwitchThumb /></Switch>{x.t}</label>}
             {x.s && sk && (
               <div className="setslider">
-                <div className="lvlhead"><span className="slabel">{x.only ? <b>{x.s.t}</b> : x.s.t}</span><b className="sval">{cfg[sk] + x.s.u}</b></div>
+                <div className="lvlhead"><span className="slabel">{x.only ? <b>{x.s.t}</b> : x.s.t}</span><b className="sval">{x.s.f ? x.s.f(cfg[sk]) : cfg[sk] + x.s.u}</b></div>
                 <Slider min={x.s.min} max={x.s.max} value={cfg[sk]} disabled={!!k && !cfg[k]} onValueChange={v => setAmt(sk, Math.round(Number(v)))} onValueCommit={save}>
                   <SliderControl><SliderTrack><SliderIndicator /><SliderThumb aria-label={(x.t ? x.t + ': ' : '') + x.s.t} /></SliderTrack></SliderControl>
                 </Slider>

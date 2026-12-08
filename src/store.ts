@@ -131,8 +131,12 @@ function search(kind: 'move' | 'hint') {
   if (S.searching) { S.pending = kind; S.stale = true; send('stop'); return; }
   start(kind);
 }
+/* move delay: Stockfish waits until cfg.sfDelay (tenths of a second) has passed since it started thinking */
+let delayT = 0, moveAt = 0;
+const delaying = () => delayT !== 0;
 function start(kind: 'move' | 'hint') {
   S.searching = kind; S.stale = false;
+  if (kind === 'move') moveAt = Date.now();
   const L = level(S.lvl);
   if (kind === 'move') applyLevel();
   send('position fen ' + S.game.fen());
@@ -140,7 +144,7 @@ function start(kind: 'move' | 'hint') {
   else send('go movetime ' + L.t + (L.d ? ' depth ' + L.d : ''));
   if (kind === 'move') { S.think = 'Stockfish is thinking…'; emit(); }
 }
-function stopAll() { S.pending = null; if (S.searching) { S.stale = true; send('stop'); } S.think = ''; }
+function stopAll() { S.pending = null; clearTimeout(delayT); delayT = 0; if (S.searching) { S.stale = true; send('stop'); } S.think = ''; }
 function onBest(mv: string | undefined) {
   const kind = S.searching, wasStale = S.stale;
   S.searching = null; S.stale = false;
@@ -148,9 +152,17 @@ function onBest(mv: string | undefined) {
   if (S.pending) { const p = S.pending; S.pending = null; start(p); return; }
   if (wasStale || !mv || mv === '(none)') { emit(); return; }
   if (kind === 'move' && S.mode === 'ai' && S.game.turn() !== S.me && !S.over) {
-    S.think = '';
-    const r = play(S.game, { from: mv.slice(0, 2), to: mv.slice(2, 4), promotion: mv[4] ?? 'q' });
-    if (r) after(r); else emit();
+    const go = () => {
+      delayT = 0; S.think = '';
+      const r = play(S.game, { from: mv.slice(0, 2), to: mv.slice(2, 4), promotion: mv[4] ?? 'q' });
+      if (r) after(r); else emit();
+    };
+    const wait = S.cfg.sfDelay * 100 - (Date.now() - moveAt);
+    if (wait <= 0) { go(); return; }
+    const fen = S.game.fen();
+    // dropped if the position changed meanwhile (stopAll clears the timer on new game, take back, mode switch)
+    delayT = window.setTimeout(() => { if (S.game.fen() === fen && S.mode === 'ai' && !S.over) go(); else { delayT = 0; emit(); } }, wait);
+    emit();
   } else if (kind === 'hint' && (S.mode === 'local' || S.game.turn() === S.me)) {
     const hm = S.hintMove = mv.slice(0, 4);
     const m = S.game.moves({ verbose: true }).find(x => x.from + x.to === hm);
@@ -217,7 +229,7 @@ export function statusText(): string {
 }
 export function plateStat(c: Color, toMove: Color) {
   if (S.over || S.viewPly !== null) return S.viewPly !== null && c === (S.flipped ? 'w' : 'b') ? 'reviewing' : '';
-  if (S.mode === 'ai' && c !== S.me && S.searching === 'move' && !S.stale) return 'thinking…';
+  if (S.mode === 'ai' && c !== S.me && (S.searching === 'move' && !S.stale || delaying())) return 'thinking…';
   if (toMove === c && S.game.inCheck()) return 'check';
   return '';
 }
