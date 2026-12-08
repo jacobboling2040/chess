@@ -11,14 +11,21 @@ Play chess in the browser: against Stockfish, with two players on one device, or
 | `index.html` | The page |
 | `css/style.css` | Styles |
 | `js/app.js` | The game: board, engine, review, themes and the online module |
-| `js/online-db.js` | A thin Firestore and Anonymous Auth adapter, loaded only when someone opens the Online tab |
+| `js/online-db.js` | A thin Firestore and Anonymous Auth adapter, loaded only when someone picks Online in the New game dialog |
 | `js/firebase-config.js` | Your Firebase web config (**fill this in**) |
 | `vendor/chess.js` | chess.js 0.10.3, the rules library (BSD-2) |
 | `vendor/stockfish.asm.js` | Stockfish 10, the asm.js build. It runs in a Web Worker (GPLv3, see `vendor/stockfish.COPYING`) |
 | `firestore.rules` | Firestore security rules |
 | `firebase.json` | Firebase CLI config for deploying the rules and running the local emulator |
 
-vs Stockfish and Two players work with no setup. Online play needs a Firebase project.
+vs Stockfish and Pass & play work with no setup. Online play needs a Firebase project.
+
+## Using it
+
+- **The mode button** (top right, also the **N** key) opens **New game**: pick Stockfish, Pass & play or Online and its options. Nothing changes until you press **Start game**, and it asks before throwing away a game in progress. Quick play and Ranked start straight from the dialog's Online pane.
+- **☰** opens the menu: what you're playing, Take back / Hint, the move list, and (when online) your games, lobbies and the leaderboard. It hides again when you move or tap beside the board.
+- **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
+- **Ctrl/⌘ K** opens the command palette.
 
 ## 1. Set up Firebase (free Spark plan)
 
@@ -51,6 +58,14 @@ Any static server works. Opening the file directly won't work, because the Stock
 ```sh
 python3 -m http.server 8000      # then open http://localhost:8000
 ```
+
+For live reload while editing (the page reloads on HTML/JS changes and swaps CSS in place):
+
+```sh
+npx browser-sync start --server --files "index.html,css/**/*.css,js/**/*.js" --port 5500 --no-open --no-ghost-mode
+```
+
+Online play against the real project fails on localhost unless `localhost` is an authorized domain (step 6) and the API key allows it.
 
 ### Test online play without a real project
 
