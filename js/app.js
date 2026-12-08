@@ -17,9 +17,9 @@ const LV = [
 const $ = id => document.getElementById(id);
 const boardEl = $('board');
 let game = new Chess(), me = 'w', choice = 'w', flipped = false, sel = null, ready = false, over = false;
-let evalCp = 0, pendingPromo = null, hintMove = null, mode = 'ai', autoFlip = true, viewPly = null, theme = 0;
-try { const s = JSON.parse(localStorage.getItem('sf-chess') || '{}'); if (s.lvl) $('level').value = s.lvl; if (s.side) choice = s.side; if (s.mode === 'local' || s.mode === 'online') mode = s.mode; if (s.autoFlip === false) autoFlip = false; if (s.theme >= 0) theme = +s.theme; } catch (e) {}
-const save = () => { try { localStorage.setItem('sf-chess', JSON.stringify({lvl:$('level').value, side:choice, mode, autoFlip, theme})); } catch (e) {} };
+let evalCp = 0, pendingPromo = null, hintMove = null, mode = 'ai', autoFlip = true, viewPly = null, theme = 0, fx = 'full';
+try { const s = JSON.parse(localStorage.getItem('sf-chess') || '{}'); if (s.lvl) $('level').value = s.lvl; if (s.side) choice = s.side; if (s.mode === 'local' || s.mode === 'online') mode = s.mode; if (s.autoFlip === false) autoFlip = false; if (s.theme >= 0) theme = +s.theme; if (s.fx === 'lite') fx = 'lite'; } catch (e) {}
+const save = () => { try { localStorage.setItem('sf-chess', JSON.stringify({lvl:$('level').value, side:choice, mode, autoFlip, theme, fx})); } catch (e) {} };
 
 /* ---------- engine: tries several ways to start Stockfish, then a built-in fallback ---------- */
 let searching = null, pending = null, stale = false, post = null, engName = '';
@@ -161,9 +161,10 @@ function render(anim) {
     if (kingSq === s) cls += ' chk';
     if (t) cls += p || t.flags.includes('e') ? ' cap' : ' mv';
     h += '<div class="' + cls + '" data-s="' + s + '" role="gridcell" aria-label="' + s + (p ? ' ' + (p.color === 'w' ? 'white ' : 'black ') + p.type : '') + '">';
+    if (GX[s]) h += '<span class="gx" aria-hidden="true">' + GX[s] + '</span>';
     if (c === 0) h += '<span class="co r">' + s[1] + '</span>';
     if (r === 7) h += '<span class="co f">' + s[0] + '</span>';
-    if (p) h += '<span class="pc ' + p.color + '">' + glyph(p.type) + '</span>';
+    if (p) h += '<i class="glow ' + p.color + '"></i><span class="pc ' + p.color + '">' + glyph(p.type) + '</span>';
     h += '</div>';
   }
   boardEl.innerHTML = h;
@@ -173,12 +174,14 @@ function render(anim) {
 }
 /* slide the moved piece (and castling rook) from its old square; fade out a captured piece */
 function slide(from, to, ms) {
-  const a = sqEl(from), b = sqEl(to), pc = b && b.querySelector('.pc:not(.ghost)');
+  const a = sqEl(from), b = sqEl(to), pc = b && b.querySelector('.pc:not(.ghost)'), gl = b && b.querySelector('.glow');
   if (!a || !pc) return;
-  const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+  const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), dx = ra.left - rb.left, dy = ra.top - rb.top;
+  const opt = {duration:ms, easing:'cubic-bezier(.22,.8,.3,1)'};
   pc.style.zIndex = 5;
-  pc.animate([{transform:'translate(' + (ra.left - rb.left) + 'px,' + (ra.top - rb.top) + 'px) scale(1.08)'}, {transform:'translate(0,0) scale(1)'}],
-    {duration:ms, easing:'cubic-bezier(.22,.8,.3,1)'}).onfinish = () => { pc.style.zIndex = ''; };
+  pc.animate([{transform:'translate(' + dx + 'px,' + dy + 'px) scale(1.08)'}, {transform:'translate(0,0) scale(1)'}], opt).onfinish = () => { pc.style.zIndex = ''; };
+  // the piece's light travels with it, flaring a little while it moves
+  if (gl) gl.animate([{transform:'translate(calc(-50% + ' + dx + 'px),calc(-50% + ' + dy + 'px)) scale(1.15)', opacity:1}, {transform:'translate(-50%,-50%) scale(1)'}], opt);
 }
 function animateMove(m) {
   const dist = Math.hypot(files.indexOf(m.from[0]) - files.indexOf(m.to[0]), m.from[1] - m.to[1]);
@@ -217,7 +220,7 @@ function renderSide(full, n) {
   $('capsBot').textContent = sortc(cap[bot]).map(glyph).join('') + (diff < 0 ? '  +' + (-diff) : '');
   $('capsTop').setAttribute('aria-label', mode === 'local' ? 'Captured by White' : 'Pieces you captured');
   $('capsBot').setAttribute('aria-label', mode === 'local' ? 'Captured by Black' : 'Pieces Stockfish captured');
-  $('turndot').style.background = game.turn() === 'w' ? '#fbf8f0' : '#1b1612';
+  $('turndot').style.background = game.turn() === 'w' ? 'var(--pw)' : 'var(--pb)';
   $('undo').disabled = hist.length === 0 || (mode === 'ai' && !ready);
   $('hintb').disabled = over || !ready || viewPly !== null || (mode === 'ai' && game.turn() !== me);
   if (!over) {
@@ -584,7 +587,7 @@ function renderOnline() {
     h += '<div class="ocard"><div class="orow"><b>' + label + '</b><span class="badge">Code ' + esc(net.gid) + '</span></div>';
     if (d) {
       const rt = (id, r) => esc(nm(id)) + (d.ranked && id ? ' <span class="mute">(' + num(r, ELO0) + ')</span>' : '');
-      h += '<div class="players"><span><i class="dot" style="background:#fbf8f0"></i>' + rt(d.w, d.wr) + '</span><span><i class="dot" style="background:#1b1612"></i>' + rt(d.b, d.br) + '</span></div>';
+      h += '<div class="players"><span><i class="dot" style="background:var(--pw)"></i>' + rt(d.w, d.wr) + '</span><span><i class="dot" style="background:var(--pb)"></i>' + rt(d.b, d.br) + '</span></div>';
       const opp = net.my === 'w' ? 'b' : 'w', moves = Array.isArray(d.moves) ? d.moves.length : 0, idle = now - num(d.updated, now);
       if (!d.w || !d.b) h += '<p class="mute">Share code <b>' + esc(net.gid) + '</b>, or wait for someone to join from the lobby list.</p>';
       if (!net.my) h += '<p class="mute">You are watching this game.</p>';
@@ -774,22 +777,80 @@ $('pgn').onclick = () => {
   const done = t => { $('pgn').textContent = t; setTimeout(() => { $('pgn').textContent = 'Copy PGN'; }, 1600); };
   try { navigator.clipboard.writeText(game.pgn()).then(() => done('Copied'), () => done('Copy blocked')); } catch (e) { done('Copy blocked'); }
 };
-/* ---------- board themes ---------- */
+/* ---------- mood presets ----------
+   Each preset is a place: ground tones (lt/dk), the scatter of ground glyphs (gx), piece colours (pw/pb),
+   the light each side gives off (lw/lb), and the panel palette (bg/pn/ln/ink/mu/acc). */
 const THEMES = [
-  {n:'Walnut', lt:'#ecd9b5', dk:'#a9764b', f1:'#5c3a21', f2:'#3a2313'},
-  {n:'Tournament green', lt:'#eeeed2', dk:'#769656', f1:'#3a4a2c', f2:'#1f2918'},
-  {n:'Ice blue', lt:'#dee3e6', dk:'#7f9cb0', f1:'#3b4b58', f2:'#202a33'},
-  {n:'Rose', lt:'#f5e4e1', dk:'#bf7584', f1:'#5e2f3c', f2:'#3a1c25'},
-  {n:'Slate night', lt:'#a7b0ba', dk:'#4e5a68', f1:'#262f3a', f2:'#12171d'},
-  {n:'Coral sand', lt:'#f6e7c8', dk:'#d6845a', f1:'#6a3a22', f2:'#3f2113'}];
+  {n:'Forest', gx:".,'\"`", lt:'#2f3a25', dk:'#222b1b', gl:'#7f9c55', pw:'#f4e7c6', pb:'#ee6a3c', lw:'#ffb24a', lb:'#ff5424',
+    bg:'#0a0d08', pn:'#11160e', ln:'#27301f', ink:'#e9e1c9', mu:'#8f927a', acc:'#e3a447', f1:'#1b2214', f2:'#0b0e09'},
+  {n:'Crypt', gx:".:·'", lt:'#363a41', dk:'#25282e', gl:'#808a9a', pw:'#e9eff1', pb:'#b994ff', lw:'#b6ff98', lb:'#9466ff',
+    bg:'#09090c', pn:'#111318', ln:'#262a32', ink:'#dadee4', mu:'#868e9a', acc:'#93d66c', f1:'#1a1c22', f2:'#0a0b0e'},
+  {n:'Snowfield', gx:"*.'·", lt:'#3d4c63', dk:'#2b374a', gl:'#c9d9f0', pw:'#fff8ea', pb:'#79b6ff', lw:'#d4e9ff', lb:'#5894ff',
+    bg:'#0a0f17', pn:'#111925', ln:'#25334a', ink:'#e5edf8', mu:'#8a9bb5', acc:'#8fcaff', f1:'#1a2333', f2:'#0a0e15'},
+  {n:'Desert ruins', gx:".~,_", lt:'#594027', dk:'#44301c', gl:'#e0ae6c', pw:'#fff1d2', pb:'#ff7c3e', lw:'#ffc06c', lb:'#ff5a1e',
+    bg:'#110b06', pn:'#1a120b', ln:'#3b2b1a', ink:'#f4e3c5', mu:'#a88e6b', acc:'#ff8c3e', f1:'#2b1d10', f2:'#120c06'},
+  {n:'Sunken temple', gx:"~≈.'", lt:'#183a3c', dk:'#0f2a2c', gl:'#52b8ae', pw:'#ebfffb', pb:'#ffd46a', lw:'#5ffff0', lb:'#ffb830',
+    bg:'#050d0f', pn:'#0b1618', ln:'#1b3235', ink:'#d6f2ee', mu:'#7aa4a1', acc:'#3fe2d2', f1:'#0f2224', f2:'#040b0c'}];
+const VARS = {lt:'lt', dk:'dk', gl:'gl', pw:'pw', pb:'pb', lw:'lw', lb:'lb', bg:'bg', pn:'panel', ln:'line', ink:'ink', mu:'mute', acc:'acc', f1:'f1', f2:'f2'};
+let GX = {};
+/* a sparse, fixed scatter of ground glyphs per square (seeded by square name, so it never shimmers between renders) */
+function buildGround(t) {
+  GX = {};
+  for (let c = 0; c < 8; c++) for (let r = 1; r <= 8; r++) {
+    const s = files[c] + r; let h = 2166136261;
+    for (const ch of s + t.n) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296;
+    const cells = Array(12).fill(' '), n = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) cells[Math.floor(rnd() * 12)] = t.gx[Math.floor(rnd() * t.gx.length)];
+    GX[s] = [0, 4, 8].map(i => cells.slice(i, i + 4).join('')).join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  }
+}
 function applyTheme(i) {
   theme = THEMES[i] ? i : 0; const t = THEMES[theme], st = document.documentElement.style;
-  st.setProperty('--lt', t.lt); st.setProperty('--dk', t.dk); st.setProperty('--f1', t.f1); st.setProperty('--f2', t.f2);
+  for (const k in VARS) st.setProperty('--' + VARS[k], t[k]);
+  const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = t.bg;
+  buildGround(t);
   document.querySelectorAll('#themes button').forEach((b, j) => b.setAttribute('aria-pressed', j === theme));
 }
-$('themes').innerHTML = THEMES.map((t, i) => '<button class="sw" data-t="' + i + '" aria-label="' + t.n + '" title="' + t.n + '"><i style="background:' + t.lt + '"></i><i style="background:' + t.dk + '"></i><i style="background:' + t.dk + '"></i><i style="background:' + t.lt + '"></i></button>').join('');
-$('themes').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { applyTheme(+b.dataset.t); save(); } });
+$('themes').innerHTML = THEMES.map((t, i) => '<button class="sw" data-t="' + i + '" aria-label="' + t.n + '" title="' + t.n + '" style="--sl:' + t.lt + ';--sd:' + t.dk + ';--sw:' + t.pw + ';--sb:' + t.pb + ';--sg:' + t.lw + '"><span>♞</span><span>♞</span></button>').join('');
+$('themes').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { applyTheme(+b.dataset.t); save(); render(); } });
 applyTheme(theme);
+/* effects: full (lights + parallax) or lite (palette and type only) */
+function applyFx(v) {
+  fx = v === 'lite' ? 'lite' : 'full';
+  document.body.classList.toggle('lite', fx === 'lite');
+  document.querySelectorAll('#fx button').forEach(b => b.setAttribute('aria-pressed', b.dataset.fx === fx));
+  if (fx === 'lite') tiltTo(0, 0);
+}
+document.querySelectorAll('#fx button').forEach(b => { b.onclick = () => { applyFx(b.dataset.fx); save(); }; });
+/* parallax: the board leans gently toward the pointer (or with the phone's tilt); glyph layers drift at different depths */
+const tilt = $('tilt');
+let tiltRaf = 0, tx = 0, ty = 0;
+function tiltTo(x, y) {
+  tx = Math.max(-1, Math.min(1, x)); ty = Math.max(-1, Math.min(1, y));
+  if (tiltRaf) return;
+  tiltRaf = requestAnimationFrame(() => { tiltRaf = 0; tilt.style.setProperty('--px', tx.toFixed(3)); tilt.style.setProperty('--py', ty.toFixed(3)); });
+}
+const tiltOn = () => fx === 'full' && !reduceMotion && !drag && !isFs();
+if (!reduceMotion) {
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    window.addEventListener('pointermove', e => {
+      if (!tiltOn()) return;
+      const r = tilt.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      tiltTo((e.clientX - cx) / (r.width * .9), (e.clientY - cy) / (r.height * .9));
+    }, {passive:true});
+    document.documentElement.addEventListener('pointerleave', () => tiltTo(0, 0));
+  } else if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+    let base = null;   // iOS needs a permission prompt for motion; there we simply leave the board still
+    window.addEventListener('deviceorientation', e => {
+      if (e.beta === null || !tiltOn()) return;
+      if (base === null) base = e.beta;
+      base += (e.beta - base) * .01;   // slowly re-centre on however the phone is being held
+      tiltTo(e.gamma / 25, (e.beta - base) / 25);
+    }, {passive:true});
+  }
+}
+applyFx(fx);
 $('newg').onclick = newGame;
 $('flip').onclick = () => { clearTimeout(flipTimer); turnBoard(!flipped); setTimeout(drawEval, 400); };
 $('hintb').onclick = () => { if (!over && (mode === 'local' || game.turn() === me)) search('hint'); };

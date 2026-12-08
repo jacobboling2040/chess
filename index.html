@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a0d08">
 <title>Chess</title>
 <meta name="description" content="Play chess against Stockfish, with a friend on one device, or online with quick play, ranked games and lobbies.">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Silkscreen&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -19,9 +20,11 @@
     <div class="stage" id="stage">
       <div class="fsbar fsonly"><span class="fsstat"><span class="dot" id="fsdot"></span><span id="fsstatus"></span></span><button id="fsexit">Exit full screen</button></div>
       <div class="evalbar" id="evalbar" title="Engine evaluation"><i id="evalfill"></i></div>
-      <div class="frame" style="position:relative">
-        <div id="board" role="grid" aria-label="Chess board"></div>
-        <div class="modal" id="modal"><div class="card" id="card"></div></div>
+      <div class="tilt" id="tilt">
+        <div class="frame" style="position:relative">
+          <div id="board" role="grid" aria-label="Chess board"></div>
+          <div class="modal" id="modal"><div class="card" id="card"></div></div>
+        </div>
       </div>
     </div>
     <aside class="panel">
@@ -72,8 +75,15 @@
       <div class="revnote" id="revnote"></div>
       <div class="moves" id="moves"></div>
       <div>
-        <label>Board colours</label>
-        <div class="themes" id="themes" role="group" aria-label="Board colours"></div>
+        <label>Mood</label>
+        <div class="themes" id="themes" role="group" aria-label="Mood"></div>
+      </div>
+      <div class="row">
+        <label>Effects</label>
+        <div class="seg" id="fx" role="group" aria-label="Effects">
+          <button data-fx="full" aria-pressed="true">Full</button>
+          <button data-fx="lite" aria-pressed="false">Lite</button>
+        </div>
       </div>
     </aside>
   </div>
