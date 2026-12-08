@@ -5,8 +5,8 @@ import { BoardColumn } from './Board';
 import { Menu } from './Menu';
 import { CommandPalette, GameDialog, NewGameDialog } from './Dialogs';
 import { menuCtl, newCtl } from './controllers';
-import { S, act, autoHide, dom, modeLabel, useStore } from './store';
-import { ChevronDown, FlipIcon, MenuIcon } from './icons';
+import { S, act, autoHide, dom, modeLabel, setDrawMode, useStore } from './store';
+import { ArrowDrawIcon, ChevronDown, FlipIcon, MenuIcon } from './icons';
 
 function Corner() {
   return (
@@ -14,6 +14,8 @@ function Corner() {
       <DialogTrigger controller={newCtl} className="modechip" title="New game or change mode (N)">
         <span className="mdot" aria-hidden="true" /><span className="modetxt">{modeLabel()}</span><ChevronDown />
       </DialogTrigger>
+      <button className={'iconbtn drawbtn' + (S.drawMode ? ' on' : '')} aria-label="Draw arrows and circles" aria-pressed={S.drawMode}
+        title="Draw arrows and circles: tap a square for a circle, drag for an arrow" onClick={() => setDrawMode(!S.drawMode)}><ArrowDrawIcon /></button>
       <button className="iconbtn" aria-label="Flip board" title="Flip board" onClick={act.flip}><FlipIcon /></button>
       <DrawerTrigger controller={menuCtl} className="iconbtn" aria-label="Open menu" title="Menu"><MenuIcon /></DrawerTrigger>
     </div>
