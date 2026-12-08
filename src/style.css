@@ -323,6 +323,18 @@ button.wide{width:100%}
 .col.custom .colreset{visibility:visible}
 .col.custom span::after{content:" •";color:var(--acc)}
 #resetall{color:var(--mute)}
+.isslist{display:grid;gap:0}
+.issrow{display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-bottom:1px dashed var(--line);color:var(--ink);text-decoration:none}
+.issrow:hover b{color:var(--acc)}
+.issrow:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.issdot{flex:none;width:9px;height:9px;margin-top:5px;border-radius:50%;background:var(--mute)}
+.issdot.open{background:var(--acc);box-shadow:0 0 8px color-mix(in srgb,var(--acc) 60%,transparent)}
+.isstxt{display:grid;gap:3px;min-width:0}
+.isstxt b{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.isslabels{display:flex;gap:4px;flex-wrap:wrap}
+.isslabels .badge{font-size:11px;padding:0 6px}
+.isslinks{justify-content:space-between}
+a.linkbtn{display:inline-flex;align-items:center}
 
 /* ---------- New game dialog ---------- */
 .ngcard{width:min(94vw,560px);text-align:left;display:grid;gap:18px}

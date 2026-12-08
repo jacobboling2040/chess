@@ -16,7 +16,8 @@ import {
   S, act, applyPreset, colOf, copyPgn, curPreset, emit, goto, hintOff, isMac, modeLabel, resetAll, resetColors, save, setAmt, setColor,
   setFlag, setMenu, showView, statusText, undoOff, pickMood,
 } from './store';
-import { BackIcon, ChevronRight, CloseIcon, FirstIcon, GearIcon, HintIcon, LastIcon, NextIcon, PlusIcon, PrevIcon, UndoIcon } from './icons';
+import { IssuesView } from './Issues';
+import { BackIcon, ChevronRight, CloseIcon, FirstIcon, GearIcon, HintIcon, IssueIcon, LastIcon, NextIcon, PlusIcon, PrevIcon, UndoIcon } from './icons';
 
 const CloseMenu = () => <DrawerClose className="iconbtn" aria-label="Close menu"><CloseIcon /></DrawerClose>;
 
@@ -58,6 +59,7 @@ function MainView() {
       <div className="sheethead">
         <DrawerTitle>Chess</DrawerTitle>
         <DialogTrigger controller={cmdCtl} className="cmdbtn" title="Command palette">Commands <DialogShortcut className="kbd" shortcut="mod+k" /></DialogTrigger>
+        <button className="iconbtn" aria-label="Issues and feedback" title="Issues and feedback" onClick={() => showView('issues')}><IssueIcon /></button>
         <button className="iconbtn" aria-label="Settings" title="Settings" onClick={() => showView('settings')}><GearIcon /></button>
         <CloseMenu />
       </div>
@@ -216,7 +218,7 @@ export function Menu() {
     <Drawer key={S.narrow ? 'sheet' : 'side'} controller={menuCtl} open={S.menuOpen} onOpenChange={setMenu} side={S.narrow ? 'bottom' : 'right'} modal={false} {...sheet}>
       <DrawerContent keepMounted className="sheet">
         {S.narrow && <DrawerHandle className="handle" aria-label="Resize menu" />}
-        {S.view === 'main' ? <MainView /> : <SettingsView />}
+        {S.view === 'main' ? <MainView /> : S.view === 'issues' ? <IssuesView close={<CloseMenu />} /> : <SettingsView />}
         <Tooltip controller={tipCtl}>
           <TooltipContent<string> side="bottom" sideOffset={8}>{st => st.payload ?? ''}</TooltipContent>
         </Tooltip>

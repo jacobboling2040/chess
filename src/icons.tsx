@@ -22,6 +22,13 @@ export const FirstIcon = () => <Icon><path d="M3 3v10M13 3L6 8l7 5z" /></Icon>;
 export const PrevIcon = () => <Icon><path d="M11 3L5 8l6 5" /></Icon>;
 export const NextIcon = () => <Icon><path d="M5 3l6 5-6 5" /></Icon>;
 export const LastIcon = () => <Icon><path d="M13 3v10M3 3l7 5-7 5z" /></Icon>;
+export const IssueIcon = () => (
+  <Icon size={17} width={1.8} square={false}>
+    <circle cx="8" cy="8" r="6.2" />
+    <path d="M8 4.6v4.2" strokeLinecap="square" />
+    <circle cx="8" cy="11.4" r=".6" fill="currentColor" />
+  </Icon>
+);
 export const GearIcon = () => (
   <Icon size={17} width={1.8} square={false}>
     <circle cx="8" cy="8" r="2.4" />
