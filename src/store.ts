@@ -61,6 +61,7 @@ interface Net {
   osec: OnlineSection;
 }
 
+export type View = 'main' | 'settings' | 'issues';
 export const S = {
   game: new Chess(),
   me: 'w' as Color, choice: 'w' as SideChoice, flipped: false, sel: null as Square | null, ready: false, over: false,
@@ -73,7 +74,7 @@ export const S = {
   dragFrom: null as Square | null,
   pgnLabel: 'Copy PGN',
   /* menu drawer */
-  menuOpen: false, view: 'main' as 'main' | 'settings', tab: 'moves', setTab: 'look', narrow: false,
+  menuOpen: false, view: 'main' as View, tab: 'moves', setTab: 'look', narrow: false,
   /* dialogs */
   dlg: null as Dlg | null, dlgOpen: false,
   newOpen: false, cmdOpen: false, cmdPages: [] as string[], cmdQuery: '',
@@ -800,6 +801,8 @@ export const act = {
   fs: () => isFs() ? exitFs() : enterFs(),
   pgn: () => copyPgn(),
   settings: () => openSettings(),
+  issues: () => openIssues(),
+  report: () => reportIssue('bug'),
   first: () => goto(0), prev: () => goto(cur() - 1), next: () => goto(cur() + 1), last: () => goto(Infinity),
 };
 type ActKey = keyof typeof act;
@@ -832,7 +835,25 @@ export function openSettings(tab?: string) {
   S.view = 'settings';
   setMenu(true);
 }
-export function showView(v: 'main' | 'settings') { S.view = v; emit(); }
+export function showView(v: View) { S.view = v; emit(); }
+export function openIssues() { S.view = 'issues'; setMenu(true); }
+
+/* ---------- issues: the tracker lives on GitHub; new issues open there with the game state filled in ---------- */
+export const REPO = 'jacobboling2040/chess', GH = 'https://github.com/' + REPO;
+export function reportIssue(kind: 'bug' | 'idea' = 'bug') {
+  const bug = kind === 'bug', moves = S.game.history();
+  const env = [
+    '**Mode:** ' + modeLabel(),
+    '**Position (FEN):** `' + S.game.fen() + '`',
+    moves.length ? '**Moves:** ' + S.game.pgn().replace(/\[[^\]]*\]\s*/g, '').trim() : '',
+    '**Browser:** ' + navigator.userAgent,
+    '**Screen:** ' + innerWidth + '×' + innerHeight + ' @' + devicePixelRatio + 'x',
+  ].filter(Boolean).join('\n');
+  const body = bug
+    ? '### What happened?\n\n\n### What did you expect?\n\n\n### Steps to reproduce\n1. \n\n---\n' + env
+    : '### What would you like?\n\n\n### Why would it help?\n\n';
+  open(GH + '/issues/new?' + new URLSearchParams({ title: bug ? '' : 'Feature: ', body, labels: bug ? 'bug' : 'enhancement' }), '_blank', 'noopener');
+}
 /* auto-hide: your own move, a tap on the empty space around the board, or starting a game closes the menu */
 export function autoHide() { if (S.cfg.autohide && S.menuOpen) setMenu(false); }
 
@@ -865,6 +886,9 @@ export function commands(): CmdGroup[] {
       { value: 'toggle', label: 'Turn an effect on or off…', keywords: ['settings', 'toggle', 'switch'], items: DEFS.flatMap(x => isFlag(x.k) ? [pick(S.cfg[x.k], 'toggle:' + x.k, x.t ?? x.k)] : []) },
       { value: 'settings', label: 'Open settings', keywords: ['preferences', 'options', 'customise', 'customize'] }] },
     { type: 'group', label: 'Panel', items: [{ value: 'tab:moves', label: 'Show moves' }, ...(online ? [{ value: 'tab:online', label: 'Show online games, lobbies and leaderboard' }] : [])] },
+    { type: 'group', label: 'Help', items: [
+      { value: 'issues', label: 'Show issues', keywords: ['bugs', 'github', 'feedback', 'tracker'] },
+      { value: 'report', label: 'Report a bug on GitHub', keywords: ['issue', 'feedback', 'problem', 'broken'] }] },
   ];
 }
 export const commandData = (): CommandData => commands();
