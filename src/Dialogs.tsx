@@ -7,7 +7,8 @@ import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control';
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from '@ui-sdk/react/slider';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
-import { level } from './levels';
+import { levelLabel } from './levels';
+import { fmtDelay } from './settings';
 import { cmdCtl, newCtl } from './controllers';
 import { NewGameOnline } from './Online';
 import { Piece } from './Board';
@@ -45,11 +46,18 @@ export function NewGameDialog() {
               </SegmentedControl>
             </Field>
             <Field>
-              <div className="lvlhead"><FieldLabel>Strength</FieldLabel><b id="lvlname" aria-hidden="true">{level(ng.lvl).n}</b></div>
-              <Slider min={1} max={10} value={ng.lvl} format={v => level(v).n} onValueChange={v => { ng.lvl = Math.max(1, Math.min(10, Math.round(Number(v)) || 4)); emit(); }}>
+              <div className="lvlhead"><FieldLabel>Strength</FieldLabel><b id="lvlname" aria-hidden="true">{levelLabel(ng.lvl)}</b></div>
+              <Slider min={1} max={10} value={ng.lvl} format={v => levelLabel(v)} onValueChange={v => { ng.lvl = Math.max(1, Math.min(10, Math.round(Number(v)) || 4)); emit(); }}>
                 <SliderControl><SliderTrack><SliderIndicator /><SliderThumb /></SliderTrack></SliderControl>
               </Slider>
               <div className="ticks" aria-hidden="true"><span>Beginner</span><span>Full strength</span></div>
+            </Field>
+            <Field>
+              <div className="lvlhead"><FieldLabel>Move delay</FieldLabel><b className="lvlval" aria-hidden="true">{fmtDelay(ng.delay)}</b></div>
+              <Slider min={0} max={100} value={ng.delay} format={fmtDelay} onValueChange={v => { ng.delay = Math.max(0, Math.min(100, Math.round(Number(v)) || 0)); emit(); }}>
+                <SliderControl><SliderTrack><SliderIndicator /><SliderThumb /></SliderTrack></SliderControl>
+              </Slider>
+              <div className="ticks" aria-hidden="true"><span>Instant</span><span>10 s</span></div>
             </Field>
           </div>
         )}

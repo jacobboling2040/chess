@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js';
 import type { CommandData } from '@ui-sdk/react/command';
 import { startEngine } from './engine';
-import { LEVELS, level } from './levels';
+import { LEVELS, level, levelLabel } from './levels';
 import { THEMES, THEME_VARS, buildGround } from './themes';
 import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
@@ -75,7 +75,7 @@ export const S = {
   /* dialogs */
   dlg: null as Dlg | null, dlgOpen: false,
   newOpen: false, cmdOpen: false, cmdPages: [] as string[], cmdQuery: '',
-  ng: { mode: 'ai' as Mode, side: 'w' as SideChoice, lvl: 4, flip: true, sure: '' as string, warn: '' },
+  ng: { mode: 'ai' as Mode, side: 'w' as SideChoice, lvl: 4, delay: 0, flip: true, sure: '' as string, warn: '' },
   net: {
     ok: false, started: false, msg: '', db: null, uid: null, canWrite: true, names: {}, myName: null, nameLoaded: false, renaming: false,
     rating: null, ratingLoaded: false, gid: null, ref: null, game: null, my: null, unsubG: null, first: false, applying: false, busy: false,
@@ -289,7 +289,7 @@ export function plateStat(c: Color, toMove: Color) {
   return '';
 }
 export function plateName(c: Color) {
-  if (S.mode === 'ai') return c === S.me ? 'You' : 'Stockfish · ' + level(S.lvl).n;
+  if (S.mode === 'ai') return c === S.me ? 'You' : 'Stockfish · ' + levelLabel(S.lvl);
   const d = S.mode === 'online' ? net.game : null;
   if (d?.[c]) return nm(d[c]) + (d.ranked ? ' (' + num(c === 'w' ? d.wr : d.br, ELO0) + ')' : '');
   return cname(c);
@@ -386,7 +386,7 @@ export function setMode(m: Mode, resume = false) {
 /* the mode button on the board and the card at the top of the menu say what you're playing */
 export function modeLabel() {
   const d = net.game;
-  return S.mode === 'ai' ? 'vs Stockfish · ' + level(S.lvl).n : S.mode === 'local' ? 'Pass & play'
+  return S.mode === 'ai' ? 'vs Stockfish · ' + levelLabel(S.lvl) : S.mode === 'local' ? 'Pass & play'
     : net.queue ? 'Online · finding ' + (net.queue.kind === 'ranked' ? 'ranked' : 'quick') + ' game…'
     : d ? 'Online · ' + (d.kind === 'ranked' ? 'Ranked' : d.kind === 'quick' ? 'Quick play' : d.name || 'Lobby') : 'Online';
 }
@@ -805,7 +805,7 @@ export function ngSetMode(m: Mode) {
 /* fill the dialog from the current game; runs every time it opens, however it was opened */
 let ngPrepAt = 0;
 function prepNew(m?: Mode) {
-  S.ng = { mode: m ?? S.mode, side: S.choice, lvl: S.lvl, flip: S.autoFlip, sure: '', warn: '' };
+  S.ng = { mode: m ?? S.mode, side: S.choice, lvl: S.lvl, delay: S.cfg.sfDelay, flip: S.autoFlip, sure: '', warn: '' };
   if (S.ng.mode === 'online') void netInit();
 }
 /* open from code (palette, N key). The board and menu buttons use DialogTrigger instead, which is what
@@ -825,7 +825,7 @@ export function onNewChange(open: boolean) {
 export function closeNew() { if (S.newOpen) { S.newOpen = false; if (net.renaming) net.renaming = false; } }
 export function startNew() {
   guard('start', () => {
-    S.choice = S.ng.side; S.autoFlip = S.ng.flip; setLevel(S.ng.lvl);
+    S.choice = S.ng.side; S.autoFlip = S.ng.flip; S.cfg.sfDelay = S.ng.delay; setLevel(S.ng.lvl);
     closeNew(); setMode(S.ng.mode); autoHide();
   });
 }
@@ -946,7 +946,7 @@ export function commands(): CmdGroup[] {
     { type: 'group', label: 'Play', items: [
       { value: 'mode', label: 'Switch mode…', keywords: ['online', 'two players', 'pass and play', 'stockfish', 'game mode'], items: [
         pick(S.mode === 'ai', 'mode:ai', 'vs Stockfish'), pick(S.mode === 'local', 'mode:local', 'Pass & play'), pick(online, 'mode:online', 'Online')] },
-      { value: 'lvl', label: 'Stockfish strength…', keywords: ['level', 'difficulty', 'elo'], disabled: S.mode !== 'ai', items: LEVELS.map((L, i) => pick(S.lvl === i + 1, 'lvl:' + (i + 1), (i + 1) + ' · ' + L.n)) }] },
+      { value: 'lvl', label: 'Stockfish strength…', keywords: ['level', 'difficulty', 'elo'], disabled: S.mode !== 'ai', items: LEVELS.map((L, i) => pick(S.lvl === i + 1, 'lvl:' + (i + 1), (i + 1) + ' · ' + L.n + ' · ~' + L.e + ' Elo')) }] },
     { type: 'group', label: 'Look', items: [
       { value: 'mood', label: 'Mood…', keywords: ['theme', 'colours', 'colors'], items: THEMES.map((t, i) => pick(S.theme === i, 'mood:' + i, t.n)) },
       { value: 'preset', label: 'Quick look…', keywords: ['effects', 'performance', 'lite', 'minimal', 'full'], items: ([['full', 'Full'], ['lite', 'Lite'], ['minimal', 'Minimal']] as const).map(([v, l]) => ({ value: 'preset:' + v, label: l })) },
