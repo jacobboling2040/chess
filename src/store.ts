@@ -11,6 +11,7 @@ import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, hexOk, isFlag, isPreset, lo
 import { FIREBASE_CONFIG } from './firebase-config';
 import * as packs from './packs';
 import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
+import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
 import type { Db, DocHandle, Snap } from './online-db';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
@@ -18,6 +19,9 @@ type MoveInput = string | { from: string; to: string; promotion?: string };
 type Anim = Move | null | undefined;
 export type OnlineSection = 'games' | 'lobbies' | 'board';
 export type DlgAction = { v: string; label: string; pri?: boolean };
+/** An arrow from → to, or a circle when from === to. Colours: o(range) plain right-click, g(reen) Shift, r(ed) Ctrl/⌘, b(lue) Alt. */
+export type MarkColor = 'o' | 'g' | 'r' | 'b';
+export type Mark = { from: Square; to: Square; c: MarkColor };
 export type Dlg = { kind: 'promo'; title: string; desc: string; color: Color } | { kind: 'over'; title: string; desc: string; actions: DlgAction[] };
 
 export { glyph } from './packs';
@@ -68,6 +72,9 @@ export const S = {
   searching: null as 'move' | 'hint' | null, pending: null as 'move' | 'hint' | null, stale: false,
   engName: '', engNote: '', think: '', hintTxt: '', err: '', overText: '', slowLoad: false,
   dragFrom: null as Square | null,
+  /* premoves queued while it's the opponent's turn, and the arrows and circles drawn for planning */
+  premoves: [] as Premove[],
+  marks: [] as Mark[], drawing: null as Mark | null, drawMode: false,
   pgnLabel: 'Copy PGN',
   /* menu drawer */
   reportKind: null as ReportKind | null,
@@ -303,12 +310,64 @@ export function tryMove(from: Square, to: Square, animate: boolean) {
   if (ms.some(m => m.promotion)) { askPromo(from, to, animate); return true; }
   const r = play(S.game, { from, to }); autoHide(); after(animate ? r : null); return true;
 }
+/* ---------- premoves (vs Stockfish and online): queued on the opponent's turn, played one per turn when it comes back ---------- */
+/** The colour that may queue premoves right now, or null. */
+export function premoveSide(): Color | null {
+  if (S.viewPly !== null || S.over) return null;
+  if (S.mode === 'ai') return S.ready && S.game.turn() !== S.me ? S.me : null;
+  const d = S.mode === 'online' ? net.game : null;
+  return d && net.my && d.w && d.b && !d.result && S.game.turn() !== net.my ? net.my : null;
+}
+/** The pieces as they'll stand once the queued premoves are played. */
+export const prePieces = () => withPremoves(piecesOf(S.game), S.premoves);
+export function preTargets(from: Square) {
+  const c = premoveSide(); if (!c) return [];
+  const home = c === 'w' ? '1' : '8', moved = (s: string) => S.premoves.some(p => p.from === s);
+  const r = S.game.getCastlingRights(c), king = moved('e' + home);
+  return premoveTargets(prePieces(), from, { k: r.k && !king && !moved('h' + home), q: r.q && !king && !moved('a' + home) });
+}
+export function addPremove(from: Square, to: Square) {
+  if (!preTargets(from).includes(to)) return false;
+  S.premoves.push({ from, to }); S.sel = null; autoHide(); emit(); return true;
+}
+export function clearPremoves() { if (!S.premoves.length) return; S.premoves = []; S.sel = null; emit(); }
+let preT = 0;
+/* play the next premove once it's our turn; an illegal one throws away the whole queue */
+function runPremove() {
+  clearTimeout(preT);
+  if (!S.premoves.length) return;
+  preT = window.setTimeout(() => {
+    if (!S.premoves.length || !canMove()) return;
+    const p = S.premoves.shift()!;
+    const m = S.game.moves({ square: p.from, verbose: true }).find(x => x.to === p.to && (!x.promotion || x.promotion === 'q'));
+    if (!m) { S.premoves = []; render(); return; }
+    after(play(S.game, { from: p.from, to: p.to, promotion: m.promotion }));
+  }, 30);
+}
+function resetPlan() { clearTimeout(preT); S.premoves = []; S.marks = []; S.drawing = null; }
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !S.premoves.length || S.newOpen || S.cmdOpen || S.dlgOpen || S.menuOpen) return;
+  clearPremoves();
+});
+
+/* ---------- arrows and circles for planning: right-click (or draw mode on touch screens) ---------- */
+export function toggleMark(m: Mark) {
+  const i = S.marks.findIndex(x => x.from === m.from && x.to === m.to);
+  if (i < 0) S.marks.push(m);
+  else if (S.marks[i]!.c === m.c) S.marks.splice(i, 1);
+  else S.marks[i] = m;
+  emit();
+}
+export function clearMarks() { if (!S.marks.length) return; S.marks = []; emit(); }
+export function setDrawMode(v: boolean) { S.drawMode = v; S.sel = null; emit(); }
+
 function askPromo(from: Square, to: Square, animate: boolean) {
   S.pendingPromo = { from, to, animate };
   openDlg({ kind: 'promo', title: 'Promote your pawn', desc: 'Choose the piece it becomes. Esc cancels the move.', color: side() });
 }
 let flipTimer = 0;
 function after(anim: Anim) {
+  S.marks = []; S.drawing = null;   // a move clears the arrows and circles
   if (S.mode === 'online' && !net.applying) { S.viewPly = null; S.sel = null; checkOver(); render(anim); void push(); return; }
   S.viewPly = null; S.sel = null; S.hintMove = null; S.hintTxt = '';
   checkOver(); render(anim);
@@ -318,6 +377,7 @@ function after(anim: Anim) {
     if (want !== S.flipped) flipTimer = window.setTimeout(() => turnBoard(want), mo('turnfx') ? 520 : 0);
   }
   if (S.mode === 'ai' && !S.over && S.game.turn() !== S.me) search('move');
+  else runPremove();
 }
 function turnBoard(want: boolean) {
   const fr = dom.board?.parentElement;
@@ -339,7 +399,7 @@ function checkOver() {
     if (g.isCheckmate()) { winner = g.turn() === 'w' ? 'b' : 'w'; p = 'Checkmate'; }
     else p = g.isStalemate() ? 'Stalemate' : g.isThreefoldRepetition() ? 'Threefold repetition' : g.isInsufficientMaterial() ? 'Insufficient material' : '50-move rule';
   } else return;
-  S.over = true;
+  S.over = true; clearTimeout(preT); S.premoves = [];
   const t = !winner ? 'Draw' : S.mode === 'local' ? cname(winner) + ' wins!' : S.mode === 'online' ? (net.my ? (winner === net.my ? 'You win!' : 'You lost') : cname(winner) + ' wins')
     : winner === S.me ? 'You win!' : 'Stockfish wins';
   if (winner) S.evalCp = winner === 'w' ? 2000 : -2000;
@@ -355,7 +415,7 @@ function checkOver() {
 }
 let introPending = false;
 export function newGame() {
-  stopAll(); clearTimeout(flipTimer); S.game = new Chess(); S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.evalCp = 0;
+  stopAll(); clearTimeout(flipTimer); resetPlan(); S.game = new Chess(); S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.evalCp = 0;
   S.me = S.mode === 'local' ? 'w' : S.choice === 'r' ? (Math.random() < .5 ? 'w' : 'b') : S.choice;
   S.flipped = S.mode === 'ai' && S.me === 'b'; closeDlg(); S.hintTxt = '';
   send('ucinewgame'); render();
@@ -574,7 +634,7 @@ export function closeGame(keepSaved = false) {
   if (!keepSaved) saveGid(null);
 }
 export function resetBoard() {
-  S.game = new Chess(); S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.me = 'w'; S.flipped = false;
+  resetPlan(); S.game = new Chess(); S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.me = 'w'; S.flipped = false;
   closeDlg(); render();
 }
 function applyGame(snap: Snap<GameDoc>) {
@@ -594,9 +654,10 @@ function applyGame(snap: Snap<GameDoc>) {
       let r: Move | null = null;
       const lastUci = mv[mv.length - 1];
       if (lastUci && mv.length === cur.length + 1 && cur.every((x, i) => x === mv[i])) r = play(S.game, fromUci(lastUci));
-      if (!r) { const g = new Chess(); for (const x of mv) if (!play(g, fromUci(x))) break; S.game = g; }
-      S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null;
+      if (!r) { const g = new Chess(); for (const x of mv) if (!play(g, fromUci(x))) break; S.game = g; resetPlan(); }
+      S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.marks = []; S.drawing = null;
       checkOver(); render(r);
+      runPremove();
     } else { checkOver(); emit(); }
   } finally { net.applying = false; }
   void applyRating(d);
@@ -706,8 +767,10 @@ export function goto(n: number) {
   const len = S.game.history().length, prev = S.viewPly ?? len;
   n = Math.max(0, Math.min(len, n));
   const full = S.game.history({ verbose: true });
+  if (n !== prev) { S.marks = []; S.drawing = null; }   // marks belong to the position they were drawn on
   S.viewPly = n >= len ? null : n; S.sel = null;
   render(n === prev + 1 ? full[n - 1] : null);
+  if (S.viewPly === null) runPremove();   // back from review: a premove may have been waiting
 }
 export const cur = () => S.viewPly ?? S.game.history().length;
 const NAV_KEYS: Record<string, () => number> = { ArrowLeft: () => cur() - 1, ArrowRight: () => cur() + 1, Home: () => 0, End: () => Infinity };
@@ -837,7 +900,7 @@ export const act = {
   hint: () => { if (S.mode !== 'online' && !hintOff() && (S.mode === 'local' || S.game.turn() === S.me)) search('hint'); },
   undo: () => {
     if (S.mode === 'online' || undoOff()) return;
-    stopAll(); clearTimeout(flipTimer); S.over = false; S.viewPly = null; closeDlg();
+    stopAll(); clearTimeout(flipTimer); resetPlan(); S.over = false; S.viewPly = null; closeDlg();
     S.game.undo(); if (S.mode === 'ai' && S.game.turn() !== S.me) S.game.undo();
     S.sel = null; S.hintMove = null; S.hintTxt = '';
     if (S.mode === 'local' && S.autoFlip) S.flipped = S.game.turn() === 'b';

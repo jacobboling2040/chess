@@ -18,6 +18,7 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/Menu.tsx` | The menu drawer: the game view (moves, review) and the settings view |
 | `src/Dialogs.tsx` | The New game dialog, the command palette, and the promotion / game-over dialog |
 | `src/Online.tsx` | The online panels: your game, nickname, games, lobbies and leaderboard |
+| `src/premove.ts` | Premove targets (from piece geometry) and the board with queued premoves played on it |
 | `src/engine.ts` | Starts Stockfish in a Web Worker, with a small built-in engine as the fallback |
 | `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone picks Online in the New game dialog |
 | `src/firebase-config.ts` | Your Firebase web config |
@@ -45,6 +46,8 @@ vs Stockfish and Pass & play work with no setup. Online play needs a Firebase pr
 - **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
 - **Settings › Pieces** picks the piece set (Glyphs, Letters, Pixel, or your own); **Settings › Motion** picks the animation style (Slide, Hop, Snap, Blink, or your own). Both are in the command palette too.
 - **Ctrl/⌘ K** opens the command palette.
+- **Premoves** (vs Stockfish and online): on the opponent's turn, move your pieces as usual to queue moves. They show on red squares and play one per turn when your turn comes. A queued move that turns out to be illegal cancels the rest of the queue, and pawns that reach the last rank become queens. **Right-click** the board or press **Esc** to cancel them.
+- **Arrows and circles** for planning: **right-click** a square for a circle, or right-click and drag for an arrow. Hold **Shift** for green, **Ctrl/⌘** for red or **Alt** for blue (plain is orange). Drawing the same mark again removes it. A left-click on the board or any move clears them. On touch screens, the **↗** button by the menu turns on draw mode, where taps and drags draw instead of moving.
 
 ## Custom piece sets and animations
 
