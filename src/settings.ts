@@ -8,6 +8,7 @@ interface Slider { k: string; t: string; min: number; max: number; d: number; u:
 interface SettingDef { sec: Section; k?: string; t?: string; d?: boolean; s?: Slider; only?: boolean }
 
 export const SETTINGS = [
+  { sec: 'board', k: 'board3d', t: '3D board', d: true },
   { sec: 'board', k: 'coords', t: 'Coordinates', d: true },
   { sec: 'board', k: 'targets', t: 'Show legal moves', d: true },
   { sec: 'board', k: 'lastmv', t: 'Highlight the last move', d: true },
@@ -44,8 +45,9 @@ export type FlagKey = Extract<Def, { k: string }>['k'];
 export type AmtKey = Extract<Def, { s: Slider }>['s']['k'];
 export type ColorKey = keyof typeof THEME_VARS;
 
-/** pieces / anim: ids of the piece set and animation style (see packs.ts). */
-export type Cfg = Record<FlagKey, boolean> & Record<AmtKey, number> & { colors: Partial<Record<ColorKey, string>>; pieces: string; anim: string };
+/** pieces / anim: ids of the 2D piece set and animation style (see packs.ts); pieces3d: the 3D board's set (see three/pieces.ts). */
+export type Pieces3d = 'turned' | 'voxel';
+export type Cfg = Record<FlagKey, boolean> & Record<AmtKey, number> & { colors: Partial<Record<ColorKey, string>>; pieces: string; anim: string; pieces3d: Pieces3d };
 
 /** Widened view of a setting, for code that loops over all of them. */
 export const DEFS: readonly SettingDef[] = SETTINGS;
@@ -63,7 +65,7 @@ export const PRESETS: Record<PresetName, Partial<Record<FlagKey, boolean>>> = {
 export const isPreset = (p: unknown): p is PresetName => p === 'full' || p === 'lite' || p === 'minimal';
 
 export function defaultCfg(): Cfg {
-  const c: Record<string, unknown> = { colors: {}, pieces: 'glyph', anim: 'slide' };
+  const c: Record<string, unknown> = { colors: {}, pieces: 'glyph', anim: 'slide', pieces3d: 'turned' };
   for (const x of DEFS) { if (x.k) c[x.k] = x.d; if (x.s) c[x.s.k] = x.s.d; }
   return c as Cfg;
 }
@@ -79,6 +81,7 @@ export function loadCfg(saved: unknown, legacyFx: unknown): Cfg {
     // kept even if that set isn't registered yet: one added from code may arrive after the settings load
     if (typeof s.pieces === 'string') cfg.pieces = s.pieces;
     if (typeof s.anim === 'string') cfg.anim = s.anim;
+    if (s.pieces3d === 'turned' || s.pieces3d === 'voxel') cfg.pieces3d = s.pieces3d;
   } else if (legacyFx === 'lite') Object.assign(cfg, PRESETS.lite);
   return cfg;
 }

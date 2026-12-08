@@ -1,9 +1,9 @@
 /* Settings: the Pieces tab (pick a piece set, add your own) and the animation style picker and editor in the Motion tab. */
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Field, FieldLabel } from '@ui-sdk/react/field';
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import type { Color } from 'chess.js';
 import { ANIMS, SETS, addAnimation, addPieceSet, animJson, cssUrl, glyph, importFiles, setJson, type AnimStyle, type PieceSet } from './packs';
-import { curAnim, curSet, removePack, pickAdded, pickAnim, pickPieces } from './store';
+import { S, SETS_3D, curAnim, curSet, pick3d, pickAdded, pickAnim, pickPieces, removePack, use3d } from './store';
 
 /** Two knights in a set's own style, drawn without the board's classes so any set previews correctly. */
 function Preview({ s }: { s: PieceSet }) {
@@ -48,7 +48,19 @@ export function PiecesPanel() {
   };
   return <>
     <Field>
-      <FieldLabel>Piece set</FieldLabel>
+      <FieldLabel>3D pieces</FieldLabel>
+      <div className="choices" role="group" aria-label="3D piece set">
+        {SETS_3D.map(s => (
+          <div key={s.id} className="choice">
+            <button type="button" className="chbtn" aria-pressed={S.cfg.pieces3d === s.id} onClick={() => pick3d(s.id)}><span className="mname">{s.name}</span><span className="chabout">{s.about}</span></button>
+          </div>
+        ))}
+      </div>
+      {!use3d() && <FieldDescription>Used when Settings › Board › 3D board is on.</FieldDescription>}
+    </Field>
+    <Field>
+      <FieldLabel>Flat pieces</FieldLabel>
+      <FieldDescription>For the 2D board, captured pieces and the promotion dialog.</FieldDescription>
       <div className="choices" role="group" aria-label="Piece set">
         {SETS.map(s => (
           <div key={s.id} className="choice">

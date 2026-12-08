@@ -403,3 +403,18 @@ body.no-vig::after{display:none}
 .addpack textarea{width:100%;padding:10px 12px;font-size:12px;line-height:1.45;white-space:pre;overflow:auto;resize:vertical;tab-size:2}
 .tin:focus-visible,.addpack textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .omsg.bad{border-left-color:var(--chk);background:color-mix(in srgb,var(--chk) 12%,transparent)}
+
+/* ---------- 3D board (src/three) ---------- */
+/* the scene draws its own board and light, so the 2D frame and the CSS lean step aside */
+.frame.f3d{background:none;border:0;padding:0;box-shadow:none;border-radius:0}
+.tilt.t3d{transform:none}
+.b3d{position:relative;width:calc(var(--s) * 1.08);height:calc(var(--s) * .92);margin:0 calc(var(--s) * -.04);touch-action:none;user-select:none;-webkit-user-select:none}
+.b3d canvas{display:block;width:100%;height:100%;outline:none}
+/* the same fog as the 2D board, as an overlay */
+.b3d::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 50%,transparent 55%,color-mix(in srgb,var(--bg) var(--fogk,55%),transparent) 100%)}
+.no-fog .b3d::after{display:none}
+.b3d.loading{display:grid;place-items:center}
+.b3d.loading::before{content:"Loading the 3D board…";color:var(--mute);font-size:13px}
+/* soften the canvas edge so the scene's light haze never shows a rectangle */
+.b3d canvas{-webkit-mask:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(transparent,#000 7%,#000 93%,transparent);-webkit-mask-composite:source-in;
+  mask:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(transparent,#000 7%,#000 93%,transparent);mask-composite:intersect}

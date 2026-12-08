@@ -1,6 +1,6 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { Suspense, lazy, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Color, Move, PieceSymbol, Square } from 'chess.js';
-import { FILES, S, boardMounted, canMove, curSet, dom, emit, evalTitle, goto, mo, plateName, plateStat, posAt, render, setDragging, setDrop, clearDrop, side, sqEl, sqName, tryMove } from './store';
+import { S, boardMounted, boardView, canMove, curSet, dom, use3d, emit, evalTitle, goto, mo, plateName, plateStat, posAt, render, setDragging, setDrop, clearDrop, side, sqEl, sqName, tryMove } from './store';
 import { pieceChar, pieceEl } from './packs';
 
 /** A piece in the current set. data-p picks its image when the set is made of images (see packs.applySetCss). */
@@ -53,15 +53,7 @@ function onUp(e: ReactPointerEvent) {
 function onCancel() { if (drag) { endDrag(); render(); } }
 
 function Squares() {
-  const full = S.game.history({ verbose: true });
-  const live = S.viewPly === null, g = S.viewPly === null ? S.game : posAt(full, S.viewPly);
-  const hist = S.viewPly === null ? full : full.slice(0, S.viewPly), last = hist[hist.length - 1];
-  const targets = S.sel && live ? S.game.moves({ square: S.sel, verbose: true }) : [];
-  let kingSq: Square | null = null;
-  if (g.inCheck()) for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-    const s = (FILES[c]! + (8 - r)) as Square, p = g.get(s);
-    if (p && p.type === 'k' && p.color === g.turn()) kingSq = s;
-  }
+  const { g, last, targets, kingSq } = boardView();
   const out = [];
   for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
     const s = sqName(r, c), p = g.get(s), light = (r + c) % 2 === 0;
@@ -104,12 +96,17 @@ function Plate({ c, hist, toMove }: { c: Color; hist: Move[]; toMove: Color }) {
   );
 }
 
+const Board3D = lazy(() => import('./three/Board3D'));
+/* the 2D board can come and go (the 3D setting), so it registers itself through a callback ref */
+const setBoard = (el: HTMLDivElement | null) => { dom.board = el; if (el) boardMounted(); };
+
 export function BoardColumn() {
-  const boardRef = useRef<HTMLDivElement>(null), tiltRef = useRef<HTMLDivElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    dom.board = boardRef.current; dom.tilt = tiltRef.current; boardMounted();
-    return () => { dom.board = null; dom.tilt = null; };
+    dom.tilt = tiltRef.current;
+    return () => { dom.tilt = null; };
   }, []);
+  const three = use3d();
   const full = S.game.history({ verbose: true }), n = S.viewPly ?? full.length, hist = full.slice(0, n);
   const toMove: Color = n % 2 === 0 ? 'w' : 'b';
   const fill = 50 + 50 * (2 / (1 + Math.exp(-S.evalCp / 300)) - 1);
@@ -120,11 +117,13 @@ export function BoardColumn() {
         <div className={'evalbar' + (S.flipped ? ' flip' : '')} title={evalTitle()} style={{ visibility: S.mode === 'ai' && S.cfg.evalbar ? 'visible' : 'hidden' }}>
           <i style={{ height: fill + '%' }} />
         </div>
-        <div className="tilt" ref={tiltRef}>
-          <div className="frame">
-            <div id="board" ref={boardRef} role="grid" aria-label="Chess board" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
-              <Squares />
-            </div>
+        <div className={'tilt' + (three ? ' t3d' : '')} ref={tiltRef}>
+          <div className={'frame' + (three ? ' f3d' : '')}>
+            {three
+              ? <Suspense fallback={<div className="b3d loading" aria-label="Loading the 3D board" />}><Board3D /></Suspense>
+              : <div id="board" ref={setBoard} role="grid" aria-label="Chess board" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
+                  <Squares />
+                </div>}
           </div>
         </div>
       </div>

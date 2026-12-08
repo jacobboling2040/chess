@@ -14,7 +14,7 @@ import { cmdCtl, menuCtl, newCtl, tipCtl } from './controllers';
 import { OnlineGame, OnlinePanel } from './Online';
 import { AnimPicker, PiecesPanel } from './Packs';
 import {
-  S, act, applyPreset, colOf, copyPgn, curPreset, emit, goto, hintOff, isMac, modeLabel, resetAll, resetColors, save, setAmt, setColor,
+  S, act, applyPreset, board3d, colOf, copyPgn, curPreset, emit, goto, hintOff, isMac, modeLabel, resetAll, resetColors, save, setAmt, setColor,
   setFlag, setMenu, showView, statusText, undoOff, pickMood,
 } from './store';
 import { BackIcon, ChevronRight, CloseIcon, FirstIcon, GearIcon, HintIcon, LastIcon, NextIcon, PlusIcon, PrevIcon, UndoIcon } from './icons';
@@ -190,7 +190,7 @@ function SettingsView() {
           <button onClick={resetColors}>Reset colours to the mood</button>
         </TabsPanel>
         <TabsPanel value="pieces" keepMounted><PiecesPanel /></TabsPanel>
-        <TabsPanel value="board" keepMounted><SettingRows sec="board" /></TabsPanel>
+        <TabsPanel value="board" keepMounted>{board3d.failed && <p className="hint err">{board3d.failed}</p>}<SettingRows sec="board" /></TabsPanel>
         <TabsPanel value="light" keepMounted><SettingRows sec="light" /></TabsPanel>
         <TabsPanel value="motion" keepMounted><AnimPicker /><SettingRows sec="motion" /></TabsPanel>
         <TabsPanel value="ui" keepMounted>

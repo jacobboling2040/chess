@@ -23,6 +23,7 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/firebase-config.ts` | Your Firebase web config |
 | `src/settings.ts` | The look-and-feel settings (every switch and slider), presets and colour overrides |
 | `src/packs.ts` | Piece sets and animation styles: the built-ins, checks for custom ones, JSON packs, image import, and how styles play |
+| `src/three/` | The 3D board (three.js, loaded only when it's on): `scene.ts` (renderer, lights, bloom, board, input, motion), `pieces.ts` (the Turned and Voxel piece sets, built in code), `Board3D.tsx`. See `docs/3d-board-plan.md` |
 | `src/Packs.tsx` | Settings › Pieces, and the animation style picker and editor in Settings › Motion |
 | `src/levels.ts`, `src/themes.ts`, `src/types.ts`, `src/icons.tsx`, `src/controllers.ts` | Strength presets, mood presets, Firestore document types, icons, ui-sdk controllers |
 | `src/style.css` | Styles |
@@ -40,6 +41,7 @@ vs Stockfish and Pass & play work with no setup. Online play needs a Firebase pr
 - **The mode button** (top right, also the **N** key) opens **New game**: pick Stockfish, Pass & play or Online and its options. Nothing changes until you press **Start game**, and it asks before throwing away a game in progress. Quick play and Ranked start straight from the dialog's Online pane.
 - **☰** opens the menu: what you're playing, Take back / Hint, the move list, and (when online) your games, lobbies and the leaderboard. It hides again when you move or tap beside the board.
 - **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
+- **The board is 3D** by default. Turn it off in **Settings › Board › 3D board** for the flat board, which is also used automatically when the browser can't start WebGL. **Settings › Pieces › 3D pieces** picks Turned or Voxel.
 - **Settings › Pieces** picks the piece set (Glyphs, Letters, Pixel, or your own); **Settings › Motion** picks the animation style (Slide, Hop, Snap, Blink, or your own). Both are in the command palette too.
 - **Ctrl/⌘ K** opens the command palette.
 

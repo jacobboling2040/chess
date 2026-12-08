@@ -7,7 +7,7 @@ import type { CommandData } from '@ui-sdk/react/command';
 import { startEngine } from './engine';
 import { LEVELS, level } from './levels';
 import { THEMES, THEME_VARS, buildGround } from './themes';
-import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
+import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type Pieces3d, type PresetName } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
 import * as packs from './packs';
 import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
@@ -174,17 +174,37 @@ export const sqEl = (s: string) => dom.board?.querySelector<HTMLElement>('[data-
 /** The position after the first n moves (n < full.length). */
 export const posAt = (full: Move[], n: number) => new Chess(full[n]!.before);
 
-/** Re-render, then slide the move that was just played. */
+/** What either board shows: the position (live or under review), the last move, the selected piece's targets, a king in check. */
+export function boardView() {
+  const full = S.game.history({ verbose: true }), live = S.viewPly === null;
+  const g = live ? S.game : posAt(full, S.viewPly!);
+  const hist = live ? full : full.slice(0, S.viewPly!), last = hist[hist.length - 1];
+  const targets = S.sel && live ? S.game.moves({ square: S.sel, verbose: true }) : [];
+  let kingSq: Square | null = null;
+  if (g.inCheck()) for (const row of g.board()) for (const p of row) if (p && p.type === 'k' && p.color === g.turn()) kingSq = p.square;
+  return { g, live, last, targets, kingSq };
+}
+
+/** The 3D board, while it's mounted (src/three). It draws and animates itself; the store only tells it what happened. */
+export interface Board3DApi { animate(m: Move): void; intro(): void; tilt(x: number, y: number): void }
+export const board3d: { api: Board3DApi | null; failed: string } = { api: null, failed: '' };
+export const use3d = () => S.cfg.board3d && !board3d.failed;
+
+/** Re-render, then animate the move that was just played. */
 export function render(anim?: Anim) {
   const len = S.game.history().length;
   if (S.viewPly !== null && S.viewPly >= len) S.viewPly = null;
   emit();
-  if (anim && mo('slide')) animateMove(anim);
+  if (anim && mo('slide')) { if (board3d.api) board3d.api.animate(anim); else animateMove(anim); }
 }
 /* ---------- piece sets and animation styles (definitions and checks live in packs.ts) ---------- */
 export const curSet = () => findSet(S.cfg.pieces);
 export const curAnim = () => findAnim(S.cfg.anim);
 const applyPieces = () => packs.applySetCss(curSet());
+export const SETS_3D: { id: Pieces3d; name: string; about: string }[] = [
+  { id: 'turned', name: 'Turned', about: 'Classic lathe-turned pieces' },
+  { id: 'voxel', name: 'Voxel', about: 'The Pixel set, built from cubes' }];
+export function pick3d(id: string) { const s = SETS_3D.find(x => x.id === id); if (!s) return; S.cfg.pieces3d = s.id; save(); emit(); }
 export function pickPieces(id: string) { if (!SETS.some(s => s.id === id)) return; S.cfg.pieces = id; applyPieces(); save(); emit(); }
 export function pickAnim(id: string) {
   if (!ANIMS.some(a => a.id === id)) return;
@@ -312,7 +332,8 @@ function after(anim: Anim) {
 }
 function turnBoard(want: boolean) {
   const fr = dom.board?.parentElement;
-  if (!mo('turnfx') || !fr) { S.flipped = want; render(); return; }
+  // the 3D board swings its camera round by itself when flipped changes
+  if (!mo('turnfx') || !fr || board3d.api) { S.flipped = want; render(); return; }
   fr.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(90deg) scale(.92)' }], { duration: 180, easing: 'ease-in' }).onfinish = () => {
     S.flipped = want; render();
     fr.animate([{ transform: 'rotate(-90deg) scale(.92)' }, { transform: 'rotate(0)' }], { duration: 200, easing: 'ease-out' });
@@ -350,7 +371,7 @@ export function newGame() {
   S.me = S.mode === 'local' ? 'w' : S.choice === 'r' ? (Math.random() < .5 ? 'w' : 'b') : S.choice;
   S.flipped = S.mode === 'ai' && S.me === 'b'; closeDlg(); S.hintTxt = '';
   send('ucinewgame'); render();
-  if (mo('intro')) { if (dom.board) intro(); else introPending = true; }
+  if (mo('intro')) { if (board3d.api) board3d.api.intro(); else if (dom.board && !use3d()) intro(); else introPending = true; }
   if (S.mode === 'ai' && S.ready && S.me === 'b') search('move');
 }
 function intro() {
@@ -358,7 +379,7 @@ function intro() {
   dom.board?.querySelectorAll<HTMLElement>('.pc').forEach((pc, i) => runPart(pc, p, ctx, 300, { delay: (i % 16) * 18, fill: 'backwards' }));
 }
 /** The board mounted: play an intro that was asked for before it existed. */
-export function boardMounted() { if (introPending) { introPending = false; intro(); } }
+export function boardMounted() { if (introPending) { introPending = false; if (board3d.api) board3d.api.intro(); else intro(); } }
 
 /* switch what you're playing. Only the New game dialog (and page load) call this, so a mode never changes by accident.
    resume: when going online, reopen the online game you were last in. */
@@ -771,6 +792,7 @@ export function resetAll() { S.cfg = defaultCfg(); applyTheme(0); applyCfg(); ap
 let tiltRaf = 0, tx = 0, ty = 0;
 function tiltTo(x: number, y: number) {
   tx = Math.max(-1, Math.min(1, x)); ty = Math.max(-1, Math.min(1, y));
+  board3d.api?.tilt(tx, ty);
   if (tiltRaf) return;
   tiltRaf = requestAnimationFrame(() => { tiltRaf = 0; dom.tilt?.style.setProperty('--px', tx.toFixed(3)); dom.tilt?.style.setProperty('--py', ty.toFixed(3)); });
 }
@@ -922,6 +944,7 @@ export function commands(): CmdGroup[] {
     { type: 'group', label: 'Look', items: [
       { value: 'mood', label: 'Mood…', keywords: ['theme', 'colours', 'colors'], items: THEMES.map((t, i) => pick(S.theme === i, 'mood:' + i, t.n)) },
       { value: 'preset', label: 'Quick look…', keywords: ['effects', 'performance', 'lite', 'minimal', 'full'], items: ([['full', 'Full'], ['lite', 'Lite'], ['minimal', 'Minimal']] as const).map(([v, l]) => ({ value: 'preset:' + v, label: l })) },
+      { value: 'p3d', label: '3D piece set…', keywords: ['3d', 'pieces', 'voxel', 'turned'], items: SETS_3D.map(s => pick(S.cfg.pieces3d === s.id, 'p3d:' + s.id, s.name)) },
       { value: 'pieces', label: 'Piece set…', keywords: ['pieces', 'style', 'images', 'pixel', 'letters'], items: SETS.map(s => pick(curSet().id === s.id, 'pieces:' + s.id, s.name)) },
       { value: 'anim', label: 'Animation style…', keywords: ['animation', 'motion', 'hop', 'snap', 'blink'], items: ANIMS.map(a => pick(curAnim().id === a.id, 'anim:' + a.id, a.name)) },
       { value: 'toggle', label: 'Turn an effect on or off…', keywords: ['settings', 'toggle', 'switch'], items: DEFS.flatMap(x => isFlag(x.k) ? [pick(S.cfg[x.k], 'toggle:' + x.k, x.t ?? x.k)] : []) },
@@ -942,6 +965,7 @@ export function runCmd(v: string): boolean {
   else if (k === 'preset') { if (isPreset(arg)) applyPreset(arg); }
   else if (k === 'toggle') { if (isFlag(arg)) setFlag(arg, !S.cfg[arg]); }
   else if (k === 'pieces') pickPieces(arg);
+  else if (k === 'p3d') pick3d(arg);
   else if (k === 'anim') pickAnim(arg);
   else if (k === 'tab') openMenu(arg);
   else return false;
