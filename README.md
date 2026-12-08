@@ -6,17 +6,25 @@ Play chess in the browser: against Stockfish, with two players on one device, or
 
 ## Files
 
+TypeScript, built with [Vite](https://vite.dev). Dependencies come from npm.
+
 | Path | What it is |
 |---|---|
-| `index.html` | The page |
-| `css/style.css` | Styles |
-| `js/app.js` | The game: board, engine, review, themes and the online module |
-| `js/online-db.js` | A thin Firestore and Anonymous Auth adapter, loaded only when someone picks Online in the New game dialog |
-| `js/firebase-config.js` | Your Firebase web config (**fill this in**) |
-| `vendor/chess.js` | chess.js 0.10.3, the rules library (BSD-2) |
-| `vendor/stockfish.asm.js` | Stockfish 10, the asm.js build. It runs in a Web Worker (GPLv3, see `vendor/stockfish.COPYING`) |
+| `index.html` | The page (Vite entry) |
+| `src/main.ts` | Entry: loads the ui-sdk elements, then the app |
+| `src/app.ts` | The game: board, review, themes, command palette and the online module |
+| `src/engine.ts` | Starts Stockfish in a Web Worker, with a small built-in engine as the fallback |
+| `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone picks Online in the New game dialog |
+| `src/firebase-config.ts` | Your Firebase web config |
+| `src/settings.ts` | The look-and-feel settings (every switch and slider), presets and colour overrides |
+| `src/levels.ts`, `src/themes.ts`, `src/types.ts`, `src/dom.ts` | Strength presets, mood presets, Firestore document types, DOM helpers |
+| `src/style.css` | Styles |
+| `public/stockfish.asm.js` | Stockfish 10, the asm.js build. It runs in a Web Worker (GPLv3, see `public/stockfish.COPYING`) |
 | `firestore.rules` | Firestore security rules |
 | `firebase.json` | Firebase CLI config for deploying the rules and running the local emulator |
+| `.github/workflows/deploy.yml` | Builds the site and deploys it to GitHub Pages on every push to `main` |
+
+Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [firebase](https://www.npmjs.com/package/firebase) (online play), [@ui-sdk/web](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
 
 vs Stockfish and Pass & play work with no setup. Online play needs a Firebase project.
 
@@ -32,7 +40,7 @@ vs Stockfish and Pass & play work with no setup. Online play needs a Firebase pr
 1. Go to <https://console.firebase.google.com>, choose **Add project**, and create a project. You can skip Analytics.
 2. Under **Build → Authentication**, choose **Get started**. On the **Sign-in method** tab, enable **Anonymous**.
 3. Under **Build → Firestore Database**, choose **Create database**, then choose a location and **production mode**.
-4. Under **Project settings → General → Your apps**, add a **Web app** (`</>`). You don't need Firebase Hosting. Copy the `firebaseConfig` values into `js/firebase-config.js`.
+4. Under **Project settings → General → Your apps**, add a **Web app** (`</>`). You don't need Firebase Hosting. Copy the `firebaseConfig` values into `src/firebase-config.ts`.
 5. Deploy the security rules. Either paste `firestore.rules` into **Firestore → Rules** and choose **Publish**, or use the CLI:
    ```sh
    npx firebase-tools login
@@ -40,29 +48,23 @@ vs Stockfish and Pass & play work with no setup. Online play needs a Firebase pr
    ```
 6. After the site is live, add your Pages domain (for example `yourname.github.io`) under **Authentication → Settings → Authorized domains**. Optionally, in the Google Cloud console, restrict the API key to that domain as well.
 
-The config values in `firebase-config.js` aren't secret. Access is controlled by the rules.
+The config values in `firebase-config.ts` aren't secret. Access is controlled by the rules.
 
 ## 2. Host on GitHub Pages
 
-```sh
-git add -A && git commit -m "Chess web app"
-gh repo create chess --public --source . --push      # or add a remote and push yourself
-```
+The site needs a build step now, so Pages deploys from GitHub Actions:
 
-Then go to **Settings → Pages**, choose **Deploy from a branch**, and select your branch and `/ (root)`. The site appears at `https://<user>.github.io/chess/`.
+1. Go to **Settings → Pages** and set **Source** to **GitHub Actions**.
+2. Push to `main`. The workflow in `.github/workflows/deploy.yml` runs `npm run build` and publishes `dist/`. The site appears at `https://<user>.github.io/chess/`.
 
 ## Run locally
 
-Any static server works. Opening the file directly won't work, because the Stockfish worker needs http.
-
 ```sh
-python3 -m http.server 8000      # then open http://localhost:8000
-```
-
-For live reload while editing (the page reloads on HTML/JS changes and swaps CSS in place):
-
-```sh
-npx browser-sync start --server --files "index.html,css/**/*.css,js/**/*.js" --port 5500 --no-open --no-ghost-mode
+npm install
+npm run dev          # dev server with hot reload, http://localhost:5173
+npm run typecheck    # tsc --noEmit
+npm run build        # typecheck + production build into dist/
+npm run preview      # serve dist/
 ```
 
 Online play against the real project fails on localhost unless `localhost` is an authorized domain (step 6) and the API key allows it.
@@ -73,7 +75,7 @@ Online play against the real project fails on localhost unless `localhost` is an
 npx firebase-tools emulators:start --only auth,firestore --project demo-chess
 ```
 
-Open `http://localhost:8000/?emulator` in two browsers (for example one normal window and one incognito window). With `?emulator`, the page uses the local emulators and a demo config. The emulator also enforces `firestore.rules`.
+Run `npm run dev`, then open `http://localhost:5173/?emulator` in two browsers (for example one normal window and one incognito window). With `?emulator`, the page uses the local emulators and a demo config. The emulator also enforces `firestore.rules`.
 
 ## Notes and known limits
 

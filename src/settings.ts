@@ -1,0 +1,87 @@
+import type { THEME_VARS } from './themes';
+
+/* Look-and-feel settings: every effect has a switch, most have a slider for how much.
+   sec: settings tab; k: on/off key; t: label; d: default; s: optional slider {k, t, min, max, d, u (unit)};
+   only: a slider with no switch. PRESETS list what Lite and Minimal turn off. */
+export type Section = 'board' | 'light' | 'motion' | 'ui';
+interface Slider { k: string; t: string; min: number; max: number; d: number; u: string }
+interface SettingDef { sec: Section; k?: string; t?: string; d?: boolean; s?: Slider; only?: boolean }
+
+export const SETTINGS = [
+  { sec: 'board', k: 'coords', t: 'Coordinates', d: true },
+  { sec: 'board', k: 'targets', t: 'Show legal moves', d: true },
+  { sec: 'board', k: 'lastmv', t: 'Highlight the last move', d: true },
+  { sec: 'board', k: 'gx', t: 'Ground glyphs', d: true, s: { k: 'gxAmt', t: 'Visibility', min: 5, max: 100, d: 30, u: '%' } },
+  { sec: 'board', k: 'fog', t: 'Fog around the edges', d: true, s: { k: 'fogAmt', t: 'Thickness', min: 5, max: 100, d: 55, u: '%' } },
+  { sec: 'board', only: true, s: { k: 'bsize', t: 'Board size', min: 50, max: 100, d: 100, u: '%' } },
+  { sec: 'board', only: true, s: { k: 'psize', t: 'Piece size', min: 70, max: 130, d: 100, u: '%' } },
+  { sec: 'board', k: 'evalbar', t: 'Evaluation bar (vs Stockfish)', d: true },
+  { sec: 'board', k: 'plates', t: 'Player name plates', d: true },
+  { sec: 'board', k: 'caps', t: 'Captured pieces and score', d: true },
+  { sec: 'light', k: 'glow', t: 'Piece lights', d: true, s: { k: 'glowAmt', t: 'Brightness', min: 10, max: 100, d: 100, u: '%' } },
+  { sec: 'light', only: true, s: { k: 'glowSize', t: 'Light radius', min: 120, max: 420, d: 260, u: '%' } },
+  { sec: 'light', k: 'halo', t: 'Glow around pieces', d: true },
+  { sec: 'light', k: 'ambient', t: 'Background light', d: true },
+  { sec: 'light', k: 'shadow', t: 'Board shadow', d: true },
+  { sec: 'light', k: 'grain', t: 'Film grain', d: true, s: { k: 'grainAmt', t: 'Amount', min: 1, max: 30, d: 7, u: '%' } },
+  { sec: 'light', k: 'vig', t: 'Vignette', d: true, s: { k: 'vigAmt', t: 'Darkness', min: 5, max: 100, d: 55, u: '%' } },
+  { sec: 'motion', k: 'tilt', t: 'Board leans toward the pointer', d: true, s: { k: 'tiltAmt', t: 'Lean', min: 20, max: 300, d: 100, u: '%' } },
+  { sec: 'motion', k: 'slide', t: 'Animate moves', d: true, s: { k: 'speed', t: 'Speed', min: 40, max: 250, d: 100, u: '%' } },
+  { sec: 'motion', k: 'capfx', t: 'Capture effect', d: true },
+  { sec: 'motion', k: 'turnfx', t: 'Spin the board when it turns', d: true },
+  { sec: 'motion', k: 'pulse', t: 'Pulse when in check', d: true },
+  { sec: 'motion', k: 'intro', t: 'Pieces drop in on a new game', d: true },
+  { sec: 'motion', k: 'uianim', t: 'Menu and dialog animations', d: true },
+  { sec: 'ui', k: 'chip', t: 'Mode button on the board', d: true },
+  { sec: 'ui', only: true, s: { k: 'cornerOp', t: 'Corner buttons when idle', min: 15, max: 100, d: 55, u: '%' } },
+  { sec: 'ui', k: 'autohide', t: 'Hide the menu when you play', d: true },
+  { sec: 'ui', k: 'push', t: 'Open menu moves the board aside', d: true },
+  { sec: 'ui', k: 'confirm', t: 'Ask before abandoning a game', d: true },
+] as const satisfies readonly SettingDef[];
+
+type Def = (typeof SETTINGS)[number];
+export type FlagKey = Extract<Def, { k: string }>['k'];
+export type AmtKey = Extract<Def, { s: Slider }>['s']['k'];
+export type ColorKey = keyof typeof THEME_VARS;
+
+export type Cfg = Record<FlagKey, boolean> & Record<AmtKey, number> & { colors: Partial<Record<ColorKey, string>> };
+
+/** Widened view of a setting, for code that loops over all of them. */
+export const DEFS: readonly SettingDef[] = SETTINGS;
+export const FLAG_KEYS = DEFS.flatMap(x => x.k ? [x.k as FlagKey] : []);
+export const AMT_KEYS = DEFS.flatMap(x => x.s ? [x.s.k as AmtKey] : []);
+export const isFlag = (k: unknown): k is FlagKey => FLAG_KEYS.includes(k as FlagKey);
+export const isAmt = (k: unknown): k is AmtKey => AMT_KEYS.includes(k as AmtKey);
+
+export type PresetName = 'full' | 'lite' | 'minimal';
+export const PRESETS: Record<PresetName, Partial<Record<FlagKey, boolean>>> = {
+  full: {},
+  lite: { glow: false, tilt: false, grain: false, halo: false },
+  minimal: { glow: false, tilt: false, grain: false, halo: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false },
+};
+export const isPreset = (p: unknown): p is PresetName => p === 'full' || p === 'lite' || p === 'minimal';
+
+export function defaultCfg(): Cfg {
+  const c: Record<string, unknown> = { colors: {} };
+  for (const x of DEFS) { if (x.k) c[x.k] = x.d; if (x.s) c[x.s.k] = x.s.d; }
+  return c as Cfg;
+}
+
+/** Saved settings, keeping only known keys with the right type. Older saves had a single Full/Lite switch (fx). */
+export function loadCfg(saved: unknown, legacyFx: unknown): Cfg {
+  const cfg = defaultCfg();
+  if (saved && typeof saved === 'object') {
+    const s = saved as Record<string, unknown>;
+    for (const k of FLAG_KEYS) if (typeof s[k] === 'boolean') cfg[k] = s[k];
+    for (const k of AMT_KEYS) if (typeof s[k] === 'number') cfg[k] = s[k];
+    if (s.colors && typeof s.colors === 'object') cfg.colors = s.colors as Cfg['colors'];
+  } else if (legacyFx === 'lite') Object.assign(cfg, PRESETS.lite);
+  return cfg;
+}
+
+/* colours you can override one by one on top of the mood; the rest of the palette follows the mood */
+export const COLS: readonly [ColorKey, string][] = [
+  ['lt', 'Light squares'], ['dk', 'Dark squares'], ['gl', 'Glyphs and coordinates'], ['pw', 'White pieces'], ['pb', 'Black pieces'],
+  ['lw', 'White light'], ['lb', 'Black light'], ['acc', 'Accent'], ['bg', 'Background'], ['pn', 'Menu panel'], ['ink', 'Text'],
+];
+export const hexOk = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
