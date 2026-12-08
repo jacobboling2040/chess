@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chess</title>
+<meta name="description" content="Play chess against Stockfish, with a friend on one device, or online with quick play, ranked games and lobbies.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="band">
+  <h1>Chess</h1>
+  <p class="sub" id="sub">Click or drag a piece to move.</p>
+  <div class="wrap">
+    <div class="stage" id="stage">
+      <div class="fsbar fsonly"><span class="fsstat"><span class="dot" id="fsdot"></span><span id="fsstatus"></span></span><button id="fsexit">Exit full screen</button></div>
+      <div class="evalbar" id="evalbar" title="Engine evaluation"><i id="evalfill"></i></div>
+      <div class="frame" style="position:relative">
+        <div id="board" role="grid" aria-label="Chess board"></div>
+        <div class="modal" id="modal"><div class="card" id="card"></div></div>
+      </div>
+    </div>
+    <aside class="panel">
+      <div>
+        <div class="status"><span class="dot" id="turndot"></span><span id="status">Loading engine…</span></div>
+        <div class="think" id="think"></div>
+      </div>
+      <div class="seg wide" id="mode" role="group" aria-label="Game mode">
+        <button data-m="ai" aria-pressed="true">vs Stockfish</button>
+        <button data-m="local" aria-pressed="false">Two players</button>
+        <button data-m="online" aria-pressed="false">Online</button>
+      </div>
+      <div id="onlineopts" hidden><div id="online" class="online"></div></div>
+      <div id="localopts" hidden>
+        <label class="cbx"><input type="checkbox" id="autoflip"> Turn the board for each player</label>
+      </div>
+      <div id="aiopts" style="display:grid;gap:16px">
+      <div class="row">
+        <label>You play</label>
+        <div class="seg" id="side">
+          <button data-c="w" aria-pressed="true">White</button>
+          <button data-c="b" aria-pressed="false">Black</button>
+          <button data-c="r" aria-pressed="false">Random</button>
+        </div>
+      </div>
+      <div class="lvl">
+        <label for="level">Strength: <b id="lvlname"></b></label>
+        <input type="range" id="level" min="1" max="10" value="4">
+      </div>
+      </div>
+      <div class="row">
+        <button class="pri" id="newg">New game</button>
+        <button id="undo">Take back</button>
+        <button id="hintb">Hint</button>
+        <button id="flip">Flip</button>
+        <button id="fs" aria-label="Full screen board"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="vertical-align:-2px;margin-right:6px"><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"/></svg>Full screen</button>
+      </div>
+      <div class="hint" id="hinttxt"></div>
+      <div class="hint" id="engname"></div>
+      <div class="hint" id="err" style="overflow-wrap:anywhere"></div>
+      <div>
+        <div class="caps" id="capsTop" aria-label="Pieces you captured"></div>
+        <div class="caps" id="capsBot" aria-label="Pieces Stockfish captured"></div>
+      </div>
+      <div class="nav" role="group" aria-label="Review moves">
+        <button id="nfirst" aria-label="First position">|◀</button><button id="nprev" aria-label="Previous move">◀</button><button id="nnext" aria-label="Next move">▶</button><button id="nlast" aria-label="Current position">▶|</button><button id="pgn">Copy PGN</button>
+      </div>
+      <div class="revnote" id="revnote"></div>
+      <div class="moves" id="moves"></div>
+      <div>
+        <label>Board colours</label>
+        <div class="themes" id="themes" role="group" aria-label="Board colours"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script src="vendor/chess.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

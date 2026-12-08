@@ -1,0 +1,50 @@
+rules_version = '2';
+// DRAFT rules for the chess app (Anonymous Auth + Firestore). Test with the emulator before deploying.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // Nicknames
+    match /players/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && me() == uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 24;
+    }
+
+    // Each player writes only their own rating (still client-trusted; see HANDOFF.md)
+    match /ratings/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && me() == uid;
+    }
+
+    // Matchmaking queue: own entry; others may only set `game` when pairing
+    match /queue/{uid} {
+      allow read: if signedIn();
+      allow create, delete: if signedIn() && me() == uid;
+      allow update: if signedIn() && (me() == uid || changed().hasOnly(['game']));
+    }
+
+    match /games/{gid} {
+      allow read: if signedIn();
+      // creator must occupy a seat (lobby) or be the matchmaker who is one of the two players
+      allow create: if signedIn()
+        && (request.resource.data.w == me() || request.resource.data.b == me())
+        && request.resource.data.moves.size() == 0
+        && request.resource.data.result == '';
+      allow update: if signedIn() && (
+        // players in the game
+        ((resource.data.w == me() || resource.data.b == me())
+          && !changed().hasAny(['w', 'b', 'host', 'kind', 'ranked', 'wr', 'br', 'created', 'id']))
+        // or someone taking the empty seat of an open lobby
+        || (resource.data.open == true && resource.data.result == ''
+          && changed().hasOnly(['w', 'b', 'open', 'updated'])
+          && ((resource.data.w == '' && request.resource.data.w == me() && request.resource.data.b == resource.data.b)
+           || (resource.data.b == '' && request.resource.data.b == me() && request.resource.data.w == resource.data.w)))
+      );
+      // host may delete an unfilled lobby
+      allow delete: if signedIn() && resource.data.host == me() && resource.data.open == true;
+    }
+  }
+}
