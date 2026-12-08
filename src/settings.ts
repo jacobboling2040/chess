@@ -37,6 +37,7 @@ export const SETTINGS = [
   { sec: 'motion', k: 'turnfx', t: 'Spin the board when it turns', d: true },
   { sec: 'motion', k: 'pulse', t: 'Pulse when in check', d: true },
   { sec: 'motion', k: 'intro', t: 'Pieces drop in on a new game', d: true },
+  { sec: 'motion', k: 'planfx', t: 'Animate arrows and premoves', d: true },
   { sec: 'motion', k: 'uianim', t: 'Menu and dialog animations', d: true },
   { sec: 'ui', k: 'chip', t: 'Mode button on the board', d: true },
   { sec: 'ui', only: true, s: { k: 'cornerOp', t: 'Corner buttons when idle', min: 15, max: 100, d: 55, u: '%' } },
@@ -64,7 +65,7 @@ export type PresetName = 'full' | 'lite' | 'minimal';
 export const PRESETS: Record<PresetName, Partial<Record<FlagKey, boolean>>> = {
   full: {},
   lite: { glow: false, tilt: false, grain: false, halo: false },
-  minimal: { glow: false, tilt: false, grain: false, halo: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false },
+  minimal: { glow: false, tilt: false, grain: false, halo: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false, planfx: false },
 };
 export const isPreset = (p: unknown): p is PresetName => p === 'full' || p === 'lite' || p === 'minimal';
 

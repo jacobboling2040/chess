@@ -21,7 +21,10 @@ export type OnlineSection = 'games' | 'lobbies' | 'board';
 export type DlgAction = { v: string; label: string; pri?: boolean };
 /** An arrow from → to, or a circle when from === to. Colours: o(range) plain right-click, g(reen) Shift, r(ed) Ctrl/⌘, b(lue) Alt. */
 export type MarkColor = 'o' | 'g' | 'r' | 'b';
-export type Mark = { from: Square; to: Square; c: MarkColor };
+export type Mark = { from: Square; to: Square; c: MarkColor; id?: number };
+export type QueuedPremove = Premove & { id: number };
+/** Marks and premoves on their way out, kept a moment so they can animate: cleared, fired or cancelled. */
+export type Gone = { id: number; how: 'out' | 'fire' | 'cancel'; mark?: Mark; pre?: QueuedPremove; n?: number };
 export type Dlg = { kind: 'promo'; title: string; desc: string; color: Color } | { kind: 'over'; title: string; desc: string; actions: DlgAction[] };
 
 export { glyph } from './packs';
@@ -73,8 +76,8 @@ export const S = {
   engName: '', engNote: '', think: '', hintTxt: '', err: '', overText: '', slowLoad: false,
   dragFrom: null as Square | null,
   /* premoves queued while it's the opponent's turn, and the arrows and circles drawn for planning */
-  premoves: [] as Premove[],
-  marks: [] as Mark[], drawing: null as Mark | null, drawMode: false,
+  premoves: [] as QueuedPremove[],
+  marks: [] as Mark[], drawing: null as Mark | null, drawMode: false, gone: [] as Gone[],
   pgnLabel: 'Copy PGN',
   /* menu drawer */
   reportKind: null as ReportKind | null,
@@ -326,11 +329,22 @@ export function preTargets(from: Square) {
   const r = S.game.getCastlingRights(c), king = moved('e' + home);
   return premoveTargets(prePieces(), from, { k: r.k && !king && !moved('h' + home), q: r.q && !king && !moved('a' + home) });
 }
+let planId = 0;
+/* keep what just left for a moment so the overlay (Plan.tsx) can animate it out */
+function bury(items: Omit<Gone, 'id'>[]) {
+  if (!items.length || !mo('planfx')) return;
+  const g = items.map(x => ({ ...x, id: ++planId }));
+  S.gone.push(...g);
+  setTimeout(() => { S.gone = S.gone.filter(x => !g.includes(x)); emit(); }, 520);
+}
+const cancelAll = () => { bury(S.premoves.map((p, i) => ({ how: 'cancel' as const, pre: p, n: i + 1 }))); S.premoves = []; };
+/** Drop the arrows and circles (a move, a left-click, a step through review). */
+function dropMarks() { bury(S.marks.map(m => ({ how: 'out' as const, mark: m }))); S.marks = []; S.drawing = null; }
 export function addPremove(from: Square, to: Square) {
   if (!preTargets(from).includes(to)) return false;
-  S.premoves.push({ from, to }); S.sel = null; autoHide(); emit(); return true;
+  S.premoves.push({ from, to, id: ++planId }); S.sel = null; autoHide(); emit(); return true;
 }
-export function clearPremoves() { if (!S.premoves.length) return; S.premoves = []; S.sel = null; emit(); }
+export function clearPremoves() { if (!S.premoves.length) return; cancelAll(); S.sel = null; emit(); }
 let preT = 0;
 /* play the next premove once it's our turn; an illegal one throws away the whole queue */
 function runPremove() {
@@ -338,13 +352,15 @@ function runPremove() {
   if (!S.premoves.length) return;
   preT = window.setTimeout(() => {
     if (!S.premoves.length || !canMove()) return;
-    const p = S.premoves.shift()!;
+    const p = S.premoves[0]!;
     const m = S.game.moves({ square: p.from, verbose: true }).find(x => x.to === p.to && (!x.promotion || x.promotion === 'q'));
-    if (!m) { S.premoves = []; render(); return; }
-    after(play(S.game, { from: p.from, to: p.to, promotion: m.promotion }));
+    if (!m) { cancelAll(); render(); return; }
+    S.premoves.shift(); bury([{ how: 'fire', pre: p, n: 1 }]);
+    // no slide: the piece is already standing on its square as a ghost; Plan.tsx flashes it solid
+    play(S.game, { from: p.from, to: p.to, promotion: m.promotion }); after(null);
   }, 30);
 }
-function resetPlan() { clearTimeout(preT); S.premoves = []; S.marks = []; S.drawing = null; }
+function resetPlan() { clearTimeout(preT); S.premoves = []; S.marks = []; S.drawing = null; S.gone = []; }
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || e.defaultPrevented || !S.premoves.length || S.newOpen || S.cmdOpen || S.dlgOpen || S.menuOpen) return;
   clearPremoves();
@@ -352,13 +368,15 @@ document.addEventListener('keydown', e => {
 
 /* ---------- arrows and circles for planning: right-click (or draw mode on touch screens) ---------- */
 export function toggleMark(m: Mark) {
-  const i = S.marks.findIndex(x => x.from === m.from && x.to === m.to);
-  if (i < 0) S.marks.push(m);
-  else if (S.marks[i]!.c === m.c) S.marks.splice(i, 1);
+  const i = S.marks.findIndex(x => x.from === m.from && x.to === m.to), old = S.marks[i];
+  m = { ...m, id: ++planId };
+  if (old) bury([{ how: 'out', mark: old }]);
+  if (!old) S.marks.push(m);
+  else if (old.c === m.c) S.marks.splice(i, 1);
   else S.marks[i] = m;
   emit();
 }
-export function clearMarks() { if (!S.marks.length) return; S.marks = []; emit(); }
+export function clearMarks() { if (!S.marks.length) return; dropMarks(); emit(); }
 export function setDrawMode(v: boolean) { S.drawMode = v; S.sel = null; emit(); }
 
 function askPromo(from: Square, to: Square, animate: boolean) {
@@ -367,7 +385,7 @@ function askPromo(from: Square, to: Square, animate: boolean) {
 }
 let flipTimer = 0;
 function after(anim: Anim) {
-  S.marks = []; S.drawing = null;   // a move clears the arrows and circles
+  dropMarks();   // a move clears the arrows and circles
   if (S.mode === 'online' && !net.applying) { S.viewPly = null; S.sel = null; checkOver(); render(anim); void push(); return; }
   S.viewPly = null; S.sel = null; S.hintMove = null; S.hintTxt = '';
   checkOver(); render(anim);
@@ -655,7 +673,7 @@ function applyGame(snap: Snap<GameDoc>) {
       const lastUci = mv[mv.length - 1];
       if (lastUci && mv.length === cur.length + 1 && cur.every((x, i) => x === mv[i])) r = play(S.game, fromUci(lastUci));
       if (!r) { const g = new Chess(); for (const x of mv) if (!play(g, fromUci(x))) break; S.game = g; resetPlan(); }
-      S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.marks = []; S.drawing = null;
+      S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; dropMarks();
       checkOver(); render(r);
       runPremove();
     } else { checkOver(); emit(); }
@@ -767,7 +785,7 @@ export function goto(n: number) {
   const len = S.game.history().length, prev = S.viewPly ?? len;
   n = Math.max(0, Math.min(len, n));
   const full = S.game.history({ verbose: true });
-  if (n !== prev) { S.marks = []; S.drawing = null; }   // marks belong to the position they were drawn on
+  if (n !== prev) dropMarks();   // marks belong to the position they were drawn on
   S.viewPly = n >= len ? null : n; S.sel = null;
   render(n === prev + 1 ? full[n - 1] : null);
   if (S.viewPly === null) runPremove();   // back from review: a premove may have been waiting
