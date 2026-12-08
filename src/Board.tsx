@@ -89,13 +89,25 @@ function Squares() {
 const PIECE_VAL: Partial<Record<PieceSymbol, number>> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const CAP_ORDER = 'qrbnp';
 
+/* pieces each side still has, replayed from the start: captures remove, promotions swap a pawn for the new piece */
+type Count = Record<PieceSymbol, number>;
+function material(hist: Move[]): Record<Color, Count> {
+  const full = (): Count => ({ p: 8, n: 2, b: 2, r: 2, q: 1, k: 1 }), left = { w: full(), b: full() };
+  for (const m of hist) {
+    if (m.captured) left[m.color === 'w' ? 'b' : 'w'][m.captured]--;
+    if (m.promotion) { left[m.color].p--; left[m.color][m.promotion]++; }
+  }
+  return left;
+}
+
 function Plate({ c, hist, toMove }: { c: Color; hist: Move[]; toMove: Color }) {
-  const cap: Record<Color, PieceSymbol[]> = { w: [], b: [] };
-  hist.forEach(m => { if (m.captured) cap[m.color].push(m.captured); });
-  const score = (x: Color) => cap[x].reduce((a, t) => a + (PIECE_VAL[t] ?? 0), 0);
-  const o: Color = c === 'w' ? 'b' : 'w', adv = score(c) - score(o), name = plateName(c);
-  const caps = cap[c].sort((x, y) => CAP_ORDER.indexOf(x) - CAP_ORDER.indexOf(y));
-  const label = name + (caps.length ? ', has captured ' + caps.length + (caps.length === 1 ? ' piece' : ' pieces') : '') + (adv > 0 ? ', ahead by ' + adv : '');
+  const o: Color = c === 'w' ? 'b' : 'w', name = plateName(c), left = material(hist);
+  // only the net imbalance is shown: trades cancel out, so the row shrinks again when material evens up
+  const caps: PieceSymbol[] = [];
+  for (const t of CAP_ORDER as Iterable<PieceSymbol>) for (let i = left[c][t] - left[o][t]; i > 0; i--) caps.push(t);
+  const score = (x: Color) => (Object.keys(left[x]) as PieceSymbol[]).reduce((a, t) => a + (PIECE_VAL[t] ?? 0) * left[x][t], 0);
+  const adv = score(c) - score(o);
+  const label = name + (caps.length ? ', up ' + caps.length + (caps.length === 1 ? ' piece' : ' pieces') : '') + (adv > 0 ? ', ahead by ' + adv : '');
   return (
     <div className={'plate' + (!S.over && toMove === c ? ' turn' : '')} data-c={c} aria-label={label}>
       <span className="pdot" /><span className="pname">{name}</span><span className="pstat">{plateStat(c, toMove)}</span>
