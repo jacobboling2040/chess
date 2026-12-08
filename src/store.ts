@@ -227,15 +227,20 @@ function ghost(host: HTMLElement | null, c: Color, t: PieceSymbol, p: ReturnType
   const a = runPart(g, p, ctx, ms, { fill: 'forwards' }), rm = () => g.remove();
   if (a) { a.onfinish = rm; a.oncancel = rm; } else setTimeout(rm, ms + 200);
 }
-function geo(from: string, to: string) {
+/* a piece dropped by drag starts its move animation where the pointer let go, not at its old square */
+let drop: { x: number; y: number; t: number } | null = null;
+export const setDrop = (x: number, y: number) => { drop = { x, y, t: Date.now() }; };
+export const clearDrop = () => { drop = null; };
+function geo(from: string, to: string, fromDrop = false) {
   const a = sqEl(from), b = sqEl(to);
   if (!a || !b) return null;
   const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+  if (fromDrop && drop) return { a, b, ctx: moveCtx(drop.x - (rb.left + rb.width / 2), drop.y - (rb.top + rb.height / 2), rb.width) };
   return { a, b, ctx: moveCtx(ra.left - rb.left, ra.top - rb.top, rb.width) };
 }
 /* bring the moved piece (and castling rook) in from its old square, in the current animation style */
-function slide(from: string, to: string, ms: number) {
-  const g = geo(from, to), pc = g?.b.querySelector<HTMLElement>('.pc:not(.ghost)'), gl = g?.b.querySelector<HTMLElement>('.glow');
+function slide(from: string, to: string, ms: number, fromDrop = false) {
+  const g = geo(from, to, fromDrop), pc = g?.b.querySelector<HTMLElement>('.pc:not(.ghost)'), gl = g?.b.querySelector<HTMLElement>('.glow');
   if (!g || !pc) return;
   const st = curAnim(), mv = part(st, 'move'), { dx, dy } = g.ctx;
   pc.style.zIndex = '5';
@@ -249,13 +254,14 @@ function slide(from: string, to: string, ms: number) {
     { duration: ms, easing: mv && typeof mv !== 'function' && mv.easing ? mv.easing : 'cubic-bezier(.22,.8,.3,1)' });
 }
 function animateMove(m: Move) {
-  const dist = Math.hypot(FILES.indexOf(m.from[0]!) - FILES.indexOf(m.to[0]!), Number(m.from[1]) - Number(m.to[1]));
+  const dropped = !!drop && Date.now() - drop.t < 500; if (!dropped) drop = null;   // a stale drop (say, after the promotion dialog) is ignored
+  const dist = dropped ? 0 : Math.hypot(FILES.indexOf(m.from[0]!) - FILES.indexOf(m.to[0]!), Number(m.from[1]) - Number(m.to[1]));
   const ms = Math.round((170 + dist * 28) * 100 / S.cfg.speed * curAnim().durationScale);
   if (m.captured && S.cfg.capfx) {
     const at = m.isEnPassant() ? m.to[0]! + m.from[1]! : m.to, g = geo(m.from, m.to);
     if (g) ghost(sqEl(at), other(m.color), m.captured, part(curAnim(), 'capture'), g.ctx, ms + 160);
   }
-  slide(m.from, m.to, ms);
+  slide(m.from, m.to, ms, dropped); drop = null;
   if (m.isKingsideCastle()) slide('h' + m.from[1], 'f' + m.from[1], ms + 60);
   if (m.isQueensideCastle()) slide('a' + m.from[1], 'd' + m.from[1], ms + 60);
   if (m.promotion) sqEl(m.to)?.querySelector('.pc:not(.ghost)')?.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.8) drop-shadow(0 0 8px gold)' }, { filter: 'brightness(1)' }], { duration: 500, delay: ms });

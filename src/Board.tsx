@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Color, Move, PieceSymbol, Square } from 'chess.js';
-import { FILES, S, boardMounted, canMove, curSet, dom, emit, evalTitle, goto, mo, plateName, plateStat, posAt, render, setDragging, side, sqEl, sqName, tryMove } from './store';
+import { FILES, S, boardMounted, canMove, curSet, dom, emit, evalTitle, goto, mo, plateName, plateStat, posAt, render, setDragging, setDrop, clearDrop, side, sqEl, sqName, tryMove } from './store';
 import { pieceChar, pieceEl } from './packs';
 
 /** A piece in the current set. data-p picks its image when the set is made of images (see packs.applySetCss). */
@@ -44,10 +44,10 @@ function onUp(e: ReactPointerEvent) {
   if (!d.moved) return;
   const t = document.elementFromPoint(e.clientX, e.clientY), sq = t?.closest<HTMLElement>('.sq');
   const to = sq?.dataset.s as Square | undefined;
-  if (!(to && to !== d.from && tryMove(d.from, to, false))) {
-    render(); if (mo('slide') && sq) sqEl(d.from)?.querySelector('.pc')?.animate([{ transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180 });
-  } else if (mo('slide')) {
-    sqEl(to)?.querySelector('.pc')?.animate([{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
+  // a legal drop plays the animation style from where the pointer let go
+  if (to && to !== d.from) setDrop(e.clientX, e.clientY);
+  if (!(to && to !== d.from && tryMove(d.from, to, true))) {
+    clearDrop(); render(); if (mo('slide') && sq) sqEl(d.from)?.querySelector('.pc')?.animate([{ transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180 });
   }
 }
 function onCancel() { if (drag) { endDrag(); render(); } }
