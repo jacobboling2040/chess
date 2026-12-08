@@ -17,9 +17,19 @@ const LV = [
 const $ = id => document.getElementById(id);
 const boardEl = $('board');
 let game = new Chess(), me = 'w', choice = 'w', flipped = false, sel = null, ready = false, over = false;
-let evalCp = 0, pendingPromo = null, hintMove = null, mode = 'ai', autoFlip = true, viewPly = null, theme = 0;
-try { const s = JSON.parse(localStorage.getItem('sf-chess') || '{}'); if (s.lvl) $('level').value = s.lvl; if (s.side) choice = s.side; if (s.mode === 'local' || s.mode === 'online') mode = s.mode; if (s.autoFlip === false) autoFlip = false; if (s.theme >= 0) theme = +s.theme; } catch (e) {}
-const save = () => { try { localStorage.setItem('sf-chess', JSON.stringify({lvl:$('level').value, side:choice, mode, autoFlip, theme})); } catch (e) {} };
+let evalCp = 0, pendingPromo = null, hintMove = null, mode = 'ai', autoFlip = true, viewPly = null, theme = 0, fx = 'full', lvl = 4;
+try { const s = JSON.parse(localStorage.getItem('sf-chess') || '{}'); if (+s.lvl >= 1 && +s.lvl <= 10) lvl = Math.round(+s.lvl); if (s.side) choice = s.side; if (s.mode === 'local' || s.mode === 'online') mode = s.mode; if (s.autoFlip === false) autoFlip = false; if (s.theme >= 0) theme = +s.theme; if (s.fx === 'lite') fx = 'lite'; } catch (e) {}
+const save = () => { try { localStorage.setItem('sf-chess', JSON.stringify({lvl, side:choice, mode, autoFlip, theme, fx})); } catch (e) {} };
+
+/* ui-sdk elements upgrade after this script runs: before that, write default-* attributes; after, the live property */
+const upgraded = el => { const C = customElements.get(el.localName); return !!C && el instanceof C; };
+function uiSet(el, k, v) {
+  if (upgraded(el)) { if (el[k] !== v) el[k] = v; }
+  else if (typeof v === 'boolean') el.toggleAttribute('default-' + k, v);
+  else el.setAttribute('default-' + k, v);
+}
+const tbOff = (id, off) => { const w = $(id).closest('ui-toolbar-button'); if (w) w.toggleAttribute('disabled', !!off); };
+const tbHide = (id, hide) => { const w = $(id).closest('ui-toolbar-button'); (w || $(id)).hidden = !!hide; };
 
 /* ---------- engine: tries several ways to start Stockfish, then a built-in fallback ---------- */
 let searching = null, pending = null, stale = false, post = null, engName = '';
@@ -88,7 +98,7 @@ function mini(c, out) {
 }
 nextTry();
 setTimeout(() => { if (!ready) $('status').textContent = 'Loading Stockfish (about 1 MB)…'; }, 4000);
-function applyLevel() { const L = LV[$('level').value - 1]; send('setoption name Skill Level value ' + L.s); $('lvlname').textContent = L.n; }
+function applyLevel() { const L = LV[lvl - 1]; send('setoption name Skill Level value ' + L.s); $('lvlname').textContent = L.n; }
 function search(kind) {
   if (!ready) return;
   if (searching) { pending = kind; stale = true; send('stop'); return; }
@@ -96,14 +106,14 @@ function search(kind) {
 }
 function start(kind) {
   searching = kind; stale = false;
-  const L = LV[$('level').value - 1];
+  const L = LV[lvl - 1];
   if (kind === 'move') applyLevel();
   send('position fen ' + game.fen());
   if (kind === 'hint') { send('setoption name Skill Level value 20'); send('go movetime 900'); }
   else send('go movetime ' + L.t + (L.d ? ' depth ' + L.d : ''));
-  if (kind === 'move') $('think').textContent = 'Stockfish is thinking…';
+  if (kind === 'move') { $('think').textContent = 'Stockfish is thinking…'; updStat(); }
 }
-function stopAll() { pending = null; if (searching) { stale = true; send('stop'); } $('think').textContent = ''; }
+function stopAll() { pending = null; if (searching) { stale = true; send('stop'); } $('think').textContent = ''; updStat(); }
 function onBest(mv) {
   const kind = searching, wasStale = stale;
   searching = null; stale = false;
@@ -111,7 +121,7 @@ function onBest(mv) {
   if (pending) { const p = pending; pending = null; start(p); return; }
   if (wasStale || !mv || mv === '(none)') return;
   if (kind === 'move' && mode === 'ai' && game.turn() !== me && !over) {
-    $('think').textContent = '';
+    $('think').textContent = ''; updStat();
     const r = game.move({from:mv.slice(0,2), to:mv.slice(2,4), promotion:mv[4] || 'q'});
     if (r) after(r);
   } else if (kind === 'hint' && (mode === 'local' || game.turn() === me)) {
@@ -161,9 +171,10 @@ function render(anim) {
     if (kingSq === s) cls += ' chk';
     if (t) cls += p || t.flags.includes('e') ? ' cap' : ' mv';
     h += '<div class="' + cls + '" data-s="' + s + '" role="gridcell" aria-label="' + s + (p ? ' ' + (p.color === 'w' ? 'white ' : 'black ') + p.type : '') + '">';
+    if (GX[s]) h += '<span class="gx" aria-hidden="true">' + GX[s] + '</span>';
     if (c === 0) h += '<span class="co r">' + s[1] + '</span>';
     if (r === 7) h += '<span class="co f">' + s[0] + '</span>';
-    if (p) h += '<span class="pc ' + p.color + '">' + glyph(p.type) + '</span>';
+    if (p) h += '<i class="glow ' + p.color + '"></i><span class="pc ' + p.color + '">' + glyph(p.type) + '</span>';
     h += '</div>';
   }
   boardEl.innerHTML = h;
@@ -173,12 +184,14 @@ function render(anim) {
 }
 /* slide the moved piece (and castling rook) from its old square; fade out a captured piece */
 function slide(from, to, ms) {
-  const a = sqEl(from), b = sqEl(to), pc = b && b.querySelector('.pc:not(.ghost)');
+  const a = sqEl(from), b = sqEl(to), pc = b && b.querySelector('.pc:not(.ghost)'), gl = b && b.querySelector('.glow');
   if (!a || !pc) return;
-  const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+  const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), dx = ra.left - rb.left, dy = ra.top - rb.top;
+  const opt = {duration:ms, easing:'cubic-bezier(.22,.8,.3,1)'};
   pc.style.zIndex = 5;
-  pc.animate([{transform:'translate(' + (ra.left - rb.left) + 'px,' + (ra.top - rb.top) + 'px) scale(1.08)'}, {transform:'translate(0,0) scale(1)'}],
-    {duration:ms, easing:'cubic-bezier(.22,.8,.3,1)'}).onfinish = () => { pc.style.zIndex = ''; };
+  pc.animate([{transform:'translate(' + dx + 'px,' + dy + 'px) scale(1.08)'}, {transform:'translate(0,0) scale(1)'}], opt).onfinish = () => { pc.style.zIndex = ''; };
+  // the piece's light travels with it, flaring a little while it moves
+  if (gl) gl.animate([{transform:'translate(calc(-50% + ' + dx + 'px),calc(-50% + ' + dy + 'px)) scale(1.15)', opacity:1}, {transform:'translate(-50%,-50%) scale(1)'}], opt);
 }
 function animateMove(m) {
   const dist = Math.hypot(files.indexOf(m.from[0]) - files.indexOf(m.to[0]), m.from[1] - m.to[1]);
@@ -204,27 +217,47 @@ function renderSide(full, n) {
   const mv = $('moves'); mv.innerHTML = out || '<span class="empty">Moves will appear here.</span>';
   const cur = mv.querySelector('.cur');
   if (viewPly === null) mv.scrollTop = mv.scrollHeight; else if (cur) cur.scrollIntoView({block:'nearest'});
-  $('nfirst').disabled = $('nprev').disabled = n === 0;
-  $('nnext').disabled = $('nlast').disabled = viewPly === null;
+  tbOff('nfirst', n === 0); tbOff('nprev', n === 0);
+  tbOff('nnext', viewPly === null); tbOff('nlast', viewPly === null);
   $('pgn').disabled = full.length === 0;
-  $('revnote').textContent = viewPly === null ? '' : viewPly === 0 ? 'Reviewing the starting position. Tap the board or ▶| to return to the game.' : 'Reviewing move ' + Math.ceil(viewPly / 2) + (viewPly % 2 ? '' : '…') + ' ' + full[viewPly - 1].san + '. Tap the board or ▶| to return to the game.';
+  $('movecount').textContent = full.length ? Math.ceil(full.length / 2) : '';
+  $('revnote').textContent = viewPly === null ? '' : viewPly === 0 ? 'Reviewing the starting position. Tap the board or press End to return to the game.' : 'Reviewing move ' + Math.ceil(viewPly / 2) + (viewPly % 2 ? '' : '…') + ' ' + full[viewPly - 1].san + '. Tap the board or press End to return to the game.';
   const val = {p:1,n:3,b:3,r:5,q:9}, cap = {w:[], b:[]};
   hist.forEach(m => { if (m.captured) cap[m.color].push(m.captured); });
   const order = 'qrbnp', sortc = a => a.sort((x, y) => order.indexOf(x) - order.indexOf(y));
-  const top = mode === 'local' ? 'w' : me, bot = top === 'w' ? 'b' : 'w';
-  const score = c => cap[c].reduce((a, t) => a + val[t], 0), diff = score(top) - score(bot);
-  $('capsTop').textContent = sortc(cap[top]).map(glyph).join('') + (diff > 0 ? '  +' + diff : '');
-  $('capsBot').textContent = sortc(cap[bot]).map(glyph).join('') + (diff < 0 ? '  +' + (-diff) : '');
-  $('capsTop').setAttribute('aria-label', mode === 'local' ? 'Captured by White' : 'Pieces you captured');
-  $('capsBot').setAttribute('aria-label', mode === 'local' ? 'Captured by Black' : 'Pieces Stockfish captured');
-  $('turndot').style.background = game.turn() === 'w' ? '#fbf8f0' : '#1b1612';
-  $('undo').disabled = hist.length === 0 || (mode === 'ai' && !ready);
-  $('hintb').disabled = over || !ready || viewPly !== null || (mode === 'ai' && game.turn() !== me);
+  const score = c => cap[c].reduce((a, t) => a + val[t], 0);
+  const toMove = n % 2 === 0 ? 'w' : 'b';
+  [['plateTop', flipped ? 'w' : 'b'], ['plateBot', flipped ? 'b' : 'w']].forEach(([id, c]) => {
+    const el = $(id), o = c === 'w' ? 'b' : 'w', adv = score(c) - score(o), name = plateName(c), caps = sortc(cap[c]);
+    el.dataset.c = c;
+    el.classList.toggle('turn', !over && toMove === c);
+    el.querySelector('.pname').textContent = name;
+    el.querySelector('.pcaps').textContent = caps.map(glyph).join('');
+    el.querySelector('.padv').textContent = adv > 0 ? '+' + adv : '';
+    el.querySelector('.pstat').textContent = plateStat(c, toMove);
+    el.setAttribute('aria-label', name + (caps.length ? ', has captured ' + caps.length + (caps.length === 1 ? ' piece' : ' pieces') : '') + (adv > 0 ? ', ahead by ' + adv : ''));
+  });
+  $('turndot').style.background = game.turn() === 'w' ? 'var(--pw)' : 'var(--pb)';
+  tbOff('undo', hist.length === 0 || (mode === 'ai' && !ready));
+  tbOff('hintb', over || !ready || viewPly !== null || (mode === 'ai' && game.turn() !== me));
   if (!over) {
     const chk = game.in_check() ? 'Check! ' : '';
     $('status').textContent = mode === 'online' ? onlineStatus() : mode === 'local' ? chk + cname(game.turn()) + ' to move'
       : !ready ? 'Loading engine…' : game.turn() === me ? chk + 'Your move' : 'Stockfish to move';
   }
+}
+function plateStat(c, toMove) {
+  if (over || viewPly !== null) return viewPly !== null && c === (flipped ? 'w' : 'b') ? 'reviewing' : '';
+  if (mode === 'ai' && c !== me && searching === 'move' && !stale) return 'thinking…';
+  if (toMove === c && game.in_check()) return 'check';
+  return '';
+}
+const updStat = () => { const t = game.turn(); [['plateTop', flipped ? 'w' : 'b'], ['plateBot', flipped ? 'b' : 'w']].forEach(([id, c]) => { $(id).querySelector('.pstat').textContent = plateStat(c, t); }); };
+function plateName(c) {
+  if (mode === 'ai') return c === me ? 'You' : 'Stockfish · ' + LV[lvl - 1].n;
+  const d = mode === 'online' ? net.game : null;
+  if (d && d[c]) return nm(d[c]) + (d.ranked ? ' (' + num(d[c + 'r'], ELO0) + ')' : '');
+  return cname(c);
 }
 function tryMove(from, to, animate) {
   const ms = game.moves({square:from, verbose:true}).filter(m => m.to === to);
@@ -234,9 +267,9 @@ function tryMove(from, to, animate) {
 }
 function askPromo(from, to, animate) {
   pendingPromo = {from, to, animate};
-  const c = side();
-  $('card').innerHTML = '<h2>Promote to</h2><p>Choose a piece</p><div class="promo">' + ['q','r','b','n'].map(t => '<button data-p="' + t + '" aria-label="' + t + '"><span class="pc ' + c + '" style="font-size:40px">' + glyph(t) + '</span></button>').join('') + '</div>';
-  $('modal').classList.add('on');
+  const c = side(), names = {q:'queen', r:'rook', b:'bishop', n:'knight'};
+  openDlg('promo', 'Promote your pawn', 'Choose the piece it becomes. Esc cancels the move.',
+    '<div class="promo">' + ['q','r','b','n'].map(t => '<ui-dialog-close value="' + t + '"><button aria-label="Promote to ' + names[t] + '"><span class="pc ' + c + '">' + glyph(t) + '</span><span class="pl">' + names[t] + '</span></button></ui-dialog-close>').join('') + '</div>');
 }
 let flipTimer = 0;
 function after(anim) {
@@ -279,26 +312,30 @@ function checkOver() {
   if (key === overKey) return; overKey = key;
   let extra = '';
   if (d) { const dl = ratingDelta(d); if (dl !== null) extra = ' · rating ' + (dl >= 0 ? '+' : '') + dl; }
-  const again = mode !== 'online' ? '<button class="pri" data-a="new">Play again</button>'
-    : d && net.my && (d.kind === 'quick' || d.kind === 'ranked') ? '<button class="pri" data-a="again">Play again</button>' : '<button class="pri" data-a="menu">Back to menu</button>';
-  $('card').innerHTML = '<h2>' + t + '</h2><p>' + p + ' after ' + Math.ceil(game.history().length / 2) + ' moves' + extra + '</p><div class="row" style="justify-content:center">' + again + '<button data-a="review">Review game</button><button data-a="close">View board</button></div>';
-  setTimeout(() => $('modal').classList.add('on'), 600);
+  const close = (v, label, cls) => '<ui-dialog-close value="' + v + '"><button' + (cls ? ' class="' + cls + '"' : '') + '>' + label + '</button></ui-dialog-close>';
+  const again = mode !== 'online' ? close('new', 'Play again', 'pri')
+    : d && net.my && (d.kind === 'quick' || d.kind === 'ranked') ? close('again', 'Play again', 'pri') : close('menu', 'Back to menu', 'pri');
+  const body = '<div class="row dlgrow">' + again + close('review', 'Review game') + close('close', 'View board') + '</div>';
+  const desc = p + ' after ' + Math.ceil(game.history().length / 2) + ' moves' + extra;
+  setTimeout(() => { if (over && overKey === key) openDlg('over', t, desc, body); }, 600);
 }
 function newGame() {
   stopAll(); clearTimeout(flipTimer); game = new Chess(); over = false; viewPly = null; sel = null; hintMove = null; evalCp = 0;
   me = mode === 'local' ? 'w' : choice === 'r' ? (Math.random() < .5 ? 'w' : 'b') : choice;
-  flipped = mode === 'ai' && me === 'b'; $('modal').classList.remove('on'); $('hinttxt').textContent = '';
+  flipped = mode === 'ai' && me === 'b'; closeDlg(); $('hinttxt').textContent = '';
   send('ucinewgame'); drawEval(); render();
   if (!reduceMotion) boardEl.querySelectorAll('.pc').forEach((pc, i) => pc.animate([{opacity:0, transform:'translateY(-14px)'}, {opacity:1, transform:'none'}], {duration:300, delay:(i % 16) * 18, easing:'ease-out', fill:'backwards'}));
   if (mode === 'ai' && ready && me === 'b') search('move');
 }
 function setMode(m) {
   mode = m; save();
-  document.querySelectorAll('#mode button').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === m));
-  $('aiopts').hidden = m !== 'ai'; $('localopts').hidden = m !== 'local'; $('onlineopts').hidden = m !== 'online';
-  ['newg', 'undo', 'hintb'].forEach(id => { $(id).hidden = m === 'online'; });
+  uiSet($('mode'), 'value', m);
+  $('aiopts').hidden = m !== 'ai'; $('localopts').hidden = m !== 'local'; $('playonline').hidden = m !== 'online';
+  $('online').hidden = m !== 'online'; $('onlinegate').hidden = m === 'online';
+  ['newg2', 'undo', 'hintb'].forEach(id => tbHide(id, m === 'online'));
+  $('newgwrap').hidden = m === 'online';
+  if (m === 'online') uiSet($('tabs'), 'value', 'online');
   $('evalbar').style.visibility = m === 'ai' ? 'visible' : 'hidden';
-  $('sub').textContent = m === 'ai' ? 'Click or drag a piece to move. Pick your colour and strength, then play.' : m === 'local' ? 'Two players, one device: take turns moving. Hint asks Stockfish for the side to move.' : 'Quick play, ranked games with ratings, and lobbies with friends who can open this page.';
   if (m === 'online') {
     stopAll(); clearTimeout(flipTimer); resetBoard(); $('hinttxt').textContent = '';
     netInit(); if (net.ok && !net.gid && net.saved) openGame(net.saved);
@@ -483,7 +520,7 @@ function closeGame(keepSaved) {
 }
 function resetBoard() {
   game = new Chess(); over = false; viewPly = null; sel = null; hintMove = null; me = 'w'; flipped = false;
-  $('modal').classList.remove('on'); render();
+  closeDlg(); render();
 }
 function applyGame(snap) {
   if (!snap) return;
@@ -584,7 +621,7 @@ function renderOnline() {
     h += '<div class="ocard"><div class="orow"><b>' + label + '</b><span class="badge">Code ' + esc(net.gid) + '</span></div>';
     if (d) {
       const rt = (id, r) => esc(nm(id)) + (d.ranked && id ? ' <span class="mute">(' + num(r, ELO0) + ')</span>' : '');
-      h += '<div class="players"><span><i class="dot" style="background:#fbf8f0"></i>' + rt(d.w, d.wr) + '</span><span><i class="dot" style="background:#1b1612"></i>' + rt(d.b, d.br) + '</span></div>';
+      h += '<div class="players"><span><i class="dot" style="background:var(--pw)"></i>' + rt(d.w, d.wr) + '</span><span><i class="dot" style="background:var(--pb)"></i>' + rt(d.b, d.br) + '</span></div>';
       const opp = net.my === 'w' ? 'b' : 'w', moves = Array.isArray(d.moves) ? d.moves.length : 0, idle = now - num(d.updated, now);
       if (!d.w || !d.b) h += '<p class="mute">Share code <b>' + esc(net.gid) + '</b>, or wait for someone to join from the lobby list.</p>';
       if (!net.my) h += '<p class="mute">You are watching this game.</p>';
@@ -716,7 +753,7 @@ boardEl.addEventListener('pointerup', e => {
 /* ---------- full screen ---------- */
 const stage = $('stage');
 const isFs = () => document.fullscreenElement === stage || document.webkitFullscreenElement === stage || document.body.classList.contains('max');
-function updFs() { const on = isFs(); $('fs').lastChild.textContent = on ? 'Exit full screen' : 'Full screen'; }
+function updFs() { const t = isFs() ? 'Exit full screen' : 'Full screen'; $('fs').setAttribute('aria-label', t); $('fs').parentElement.setAttribute('payload', t); }
 function enterFs() {
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   const fallback = () => { document.body.classList.add('max'); updFs(); };
@@ -742,14 +779,26 @@ new MutationObserver(mirror).observe($('status'), {childList:true, characterData
 new MutationObserver(mirror).observe($('turndot'), {attributes:true});
 boardEl.addEventListener('pointercancel', () => { if (drag) { drag.el.remove(); drag = null; render(); } });
 
-$('modal').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.p && pendingPromo) { $('modal').classList.remove('on'); const pp = pendingPromo; pendingPromo = null; const r = game.move({from:pp.from, to:pp.to, promotion:b.dataset.p}); after(pp.animate ? r : null); }
-  else if (b.dataset.a === 'new') newGame();
-  else if (b.dataset.a === 'again') { $('modal').classList.remove('on'); const k = net.game && net.game.kind; closeGame(); joinQueue(k === 'ranked' ? 'ranked' : 'quick'); }
-  else if (b.dataset.a === 'menu') { closeGame(); resetBoard(); renderOnline(); }
-  else if (b.dataset.a === 'close') $('modal').classList.remove('on');
-  else if (b.dataset.a === 'review') { $('modal').classList.remove('on'); goto(0); }
+/* ---------- dialogs: promotion and game over share one ui-dialog; its close parts carry the choice ---------- */
+const dlg = $('dlg');
+let dlgKind = null;
+function openDlg(kind, title, desc, body) {
+  dlgKind = kind; $('dlgtitle').textContent = title; $('dlgdesc').textContent = desc; $('dlgbody').innerHTML = body;
+  customElements.whenDefined('ui-dialog').then(() => { if (dlgKind === kind) dlg.open = true; });
+}
+function closeDlg() { dlgKind = null; if (upgraded(dlg) && dlg.open) dlg.open = false; }
+dlg.addEventListener('openchange', e => {
+  if (e.detail.value) return;
+  const kind = dlgKind, v = e.detail.returnValue; dlgKind = null;
+  if (kind === 'promo') {
+    const pp = pendingPromo; pendingPromo = null;
+    if (pp && 'qrbn'.includes(v || '-')) { const r = game.move({from:pp.from, to:pp.to, promotion:v}); after(pp.animate ? r : null); } else render();
+  } else if (kind === 'over') {
+    if (v === 'new') setTimeout(newGame);
+    else if (v === 'again') { const k = net.game && net.game.kind; closeGame(); joinQueue(k === 'ranked' ? 'ranked' : 'quick'); }
+    else if (v === 'menu') { closeGame(); resetBoard(); renderOnline(); }
+    else if (v === 'review') { goto(0); showTab('moves'); }
+  }
 });
 /* ---------- review ---------- */
 function goto(n) {
@@ -766,50 +815,210 @@ $('nnext').onclick = () => goto(cur() + 1);
 $('nlast').onclick = () => goto(Infinity);
 $('moves').addEventListener('click', e => { const t = e.target.closest('[data-ply]'); if (t) goto(+t.dataset.ply); });
 document.addEventListener('keydown', e => {
-  if (e.target.closest && e.target.closest('input,select,textarea')) return;
-  if (e.key === 'ArrowLeft') { goto(cur() - 1); e.preventDefault(); }
-  else if (e.key === 'ArrowRight') { goto(cur() + 1); e.preventDefault(); }
+  // ui-sdk controls (tabs, toolbar, sliders…) use the arrow keys themselves
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.target.closest && e.target.closest('input,select,textarea,[data-slot],[contenteditable]'))) return;
+  const to = {ArrowLeft:cur() - 1, ArrowRight:cur() + 1, Home:0, End:Infinity}[e.key];
+  if (to !== undefined) { goto(to); e.preventDefault(); }
 });
 $('pgn').onclick = () => {
   const done = t => { $('pgn').textContent = t; setTimeout(() => { $('pgn').textContent = 'Copy PGN'; }, 1600); };
   try { navigator.clipboard.writeText(game.pgn()).then(() => done('Copied'), () => done('Copy blocked')); } catch (e) { done('Copy blocked'); }
 };
-/* ---------- board themes ---------- */
+/* ---------- mood presets ----------
+   Each preset is a place: ground tones (lt/dk), the scatter of ground glyphs (gx), piece colours (pw/pb),
+   the light each side gives off (lw/lb), and the panel palette (bg/pn/ln/ink/mu/acc). */
 const THEMES = [
-  {n:'Walnut', lt:'#ecd9b5', dk:'#a9764b', f1:'#5c3a21', f2:'#3a2313'},
-  {n:'Tournament green', lt:'#eeeed2', dk:'#769656', f1:'#3a4a2c', f2:'#1f2918'},
-  {n:'Ice blue', lt:'#dee3e6', dk:'#7f9cb0', f1:'#3b4b58', f2:'#202a33'},
-  {n:'Rose', lt:'#f5e4e1', dk:'#bf7584', f1:'#5e2f3c', f2:'#3a1c25'},
-  {n:'Slate night', lt:'#a7b0ba', dk:'#4e5a68', f1:'#262f3a', f2:'#12171d'},
-  {n:'Coral sand', lt:'#f6e7c8', dk:'#d6845a', f1:'#6a3a22', f2:'#3f2113'}];
+  {n:'Forest', gx:".,'\"`", lt:'#2f3a25', dk:'#222b1b', gl:'#7f9c55', pw:'#f4e7c6', pb:'#ee6a3c', lw:'#ffb24a', lb:'#ff5424',
+    bg:'#0a0d08', pn:'#11160e', ln:'#27301f', ink:'#e9e1c9', mu:'#8f927a', acc:'#e3a447', f1:'#1b2214', f2:'#0b0e09'},
+  {n:'Crypt', gx:".:·'", lt:'#363a41', dk:'#25282e', gl:'#808a9a', pw:'#e9eff1', pb:'#b994ff', lw:'#b6ff98', lb:'#9466ff',
+    bg:'#09090c', pn:'#111318', ln:'#262a32', ink:'#dadee4', mu:'#868e9a', acc:'#93d66c', f1:'#1a1c22', f2:'#0a0b0e'},
+  {n:'Snowfield', gx:"*.'·", lt:'#3d4c63', dk:'#2b374a', gl:'#c9d9f0', pw:'#fff8ea', pb:'#79b6ff', lw:'#d4e9ff', lb:'#5894ff',
+    bg:'#0a0f17', pn:'#111925', ln:'#25334a', ink:'#e5edf8', mu:'#8a9bb5', acc:'#8fcaff', f1:'#1a2333', f2:'#0a0e15'},
+  {n:'Desert ruins', gx:".~,_", lt:'#594027', dk:'#44301c', gl:'#e0ae6c', pw:'#fff1d2', pb:'#ff7c3e', lw:'#ffc06c', lb:'#ff5a1e',
+    bg:'#110b06', pn:'#1a120b', ln:'#3b2b1a', ink:'#f4e3c5', mu:'#a88e6b', acc:'#ff8c3e', f1:'#2b1d10', f2:'#120c06'},
+  {n:'Sunken temple', gx:"~≈.'", lt:'#183a3c', dk:'#0f2a2c', gl:'#52b8ae', pw:'#ebfffb', pb:'#ffd46a', lw:'#5ffff0', lb:'#ffb830',
+    bg:'#050d0f', pn:'#0b1618', ln:'#1b3235', ink:'#d6f2ee', mu:'#7aa4a1', acc:'#3fe2d2', f1:'#0f2224', f2:'#040b0c'}];
+const VARS = {lt:'lt', dk:'dk', gl:'gl', pw:'pw', pb:'pb', lw:'lw', lb:'lb', bg:'bg', pn:'panel', ln:'line', ink:'ink', mu:'mute', acc:'acc', f1:'f1', f2:'f2'};
+let GX = {};
+/* a sparse, fixed scatter of ground glyphs per square (seeded by square name, so it never shimmers between renders) */
+function buildGround(t) {
+  GX = {};
+  for (let c = 0; c < 8; c++) for (let r = 1; r <= 8; r++) {
+    const s = files[c] + r; let h = 2166136261;
+    for (const ch of s + t.n) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296;
+    const cells = Array(12).fill(' '), n = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) cells[Math.floor(rnd() * 12)] = t.gx[Math.floor(rnd() * t.gx.length)];
+    GX[s] = [0, 4, 8].map(i => cells.slice(i, i + 4).join('')).join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  }
+}
 function applyTheme(i) {
   theme = THEMES[i] ? i : 0; const t = THEMES[theme], st = document.documentElement.style;
-  st.setProperty('--lt', t.lt); st.setProperty('--dk', t.dk); st.setProperty('--f1', t.f1); st.setProperty('--f2', t.f2);
-  document.querySelectorAll('#themes button').forEach((b, j) => b.setAttribute('aria-pressed', j === theme));
+  for (const k in VARS) st.setProperty('--' + VARS[k], t[k]);
+  const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = t.bg;
+  buildGround(t);
+  uiSet($('themes'), 'value', String(theme));
 }
-$('themes').innerHTML = THEMES.map((t, i) => '<button class="sw" data-t="' + i + '" aria-label="' + t.n + '" title="' + t.n + '"><i style="background:' + t.lt + '"></i><i style="background:' + t.dk + '"></i><i style="background:' + t.dk + '"></i><i style="background:' + t.lt + '"></i></button>').join('');
-$('themes').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { applyTheme(+b.dataset.t); save(); } });
+$('themes').innerHTML = '<ui-segmented-control-indicator></ui-segmented-control-indicator>' + THEMES.map((t, i) => '<ui-segmented-control-item value="' + i + '" style="--sl:' + t.lt + ';--sd:' + t.dk + ';--sw:' + t.pw + ';--sb:' + t.pb + ';--sg:' + t.lw + ';--sbg:' + t.bg + '"><span class="sw" aria-hidden="true"><i>♞</i><i>♞</i></span><span class="mname">' + t.n + '</span></ui-segmented-control-item>').join('');
+$('themes').addEventListener('valuechange', e => { applyTheme(+e.detail.value); save(); render(); });
 applyTheme(theme);
-$('newg').onclick = newGame;
-$('flip').onclick = () => { clearTimeout(flipTimer); turnBoard(!flipped); setTimeout(drawEval, 400); };
-$('hintb').onclick = () => { if (!over && (mode === 'local' || game.turn() === me)) search('hint'); };
-$('undo').onclick = () => {
-  stopAll(); clearTimeout(flipTimer); over = false; viewPly = null; $('modal').classList.remove('on');
-  game.undo(); if (mode === 'ai' && game.turn() !== me) game.undo();
-  sel = null; hintMove = null; $('hinttxt').textContent = '';
-  if (mode === 'local' && autoFlip) flipped = game.turn() === 'b';
-  render();
-  if (mode === 'ai' && game.turn() !== me) search('move');
+/* effects: full (lights + parallax) or lite (palette and type only) */
+function applyFx(v) {
+  fx = v === 'lite' ? 'lite' : 'full';
+  document.body.classList.toggle('lite', fx === 'lite');
+  uiSet($('fx'), 'value', fx);
+  if (fx === 'lite') tiltTo(0, 0);
+}
+$('fx').addEventListener('valuechange', e => { applyFx(e.detail.value); save(); });
+/* parallax: the board leans gently toward the pointer (or with the phone's tilt); glyph layers drift at different depths */
+const tilt = $('tilt');
+let tiltRaf = 0, tx = 0, ty = 0;
+function tiltTo(x, y) {
+  tx = Math.max(-1, Math.min(1, x)); ty = Math.max(-1, Math.min(1, y));
+  if (tiltRaf) return;
+  tiltRaf = requestAnimationFrame(() => { tiltRaf = 0; tilt.style.setProperty('--px', tx.toFixed(3)); tilt.style.setProperty('--py', ty.toFixed(3)); });
+}
+const tiltOn = () => fx === 'full' && !reduceMotion && !drag && !isFs();
+if (!reduceMotion) {
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    window.addEventListener('pointermove', e => {
+      if (!tiltOn()) return;
+      const r = tilt.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      tiltTo((e.clientX - cx) / (r.width * .9), (e.clientY - cy) / (r.height * .9));
+    }, {passive:true});
+    document.documentElement.addEventListener('pointerleave', () => tiltTo(0, 0));
+  } else if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+    let base = null;   // iOS needs a permission prompt for motion; there we simply leave the board still
+    window.addEventListener('deviceorientation', e => {
+      if (e.beta === null || !tiltOn()) return;
+      if (base === null) base = e.beta;
+      base += (e.beta - base) * .01;   // slowly re-centre on however the phone is being held
+      tiltTo(e.gamma / 25, (e.beta - base) / 25);
+    }, {passive:true});
+  }
+}
+applyFx(fx);
+/* ---------- actions: shared by the toolbar, the Play tab and the command palette ---------- */
+const usable = id => { const w = $(id).closest('ui-toolbar-button'); return !(w && (w.hasAttribute('disabled') || w.hidden)); };
+const act = {
+  new: () => { if (mode !== 'online') newGame(); },
+  flip: () => { clearTimeout(flipTimer); turnBoard(!flipped); setTimeout(drawEval, 400); },
+  hint: () => { if (usable('hintb') && !over && (mode === 'local' || game.turn() === me)) search('hint'); },
+  undo: () => {
+    if (!usable('undo')) return;
+    stopAll(); clearTimeout(flipTimer); over = false; viewPly = null; closeDlg();
+    game.undo(); if (mode === 'ai' && game.turn() !== me) game.undo();
+    sel = null; hintMove = null; $('hinttxt').textContent = '';
+    if (mode === 'local' && autoFlip) flipped = game.turn() === 'b';
+    render();
+    if (mode === 'ai' && game.turn() !== me) search('move');
+  },
+  fs: () => isFs() ? exitFs() : enterFs(),
+  pgn: () => $('pgn').click(),
+  first: () => goto(0), prev: () => goto(cur() - 1), next: () => goto(cur() + 1), last: () => goto(Infinity),
 };
-$('autoflip').checked = autoFlip;
-$('autoflip').onchange = () => { autoFlip = $('autoflip').checked; save(); if (mode === 'local') { const want = autoFlip ? game.turn() === 'b' : false; if (want !== flipped) turnBoard(want); } };
-$('level').oninput = () => { $('lvlname').textContent = LV[$('level').value - 1].n; };
-$('level').onchange = () => { if (!searching) applyLevel(); save(); };
-document.querySelectorAll('#side button').forEach(b => {
-  b.setAttribute('aria-pressed', b.dataset.c === choice);
-  b.onclick = () => { choice = b.dataset.c; document.querySelectorAll('#side button').forEach(x => x.setAttribute('aria-pressed', x === b)); save(); newGame(); };
+$('newg').onclick = $('newg2').onclick = act.new;
+$('flip').onclick = act.flip;
+$('hintb').onclick = act.hint;
+$('undo').onclick = act.undo;
+$('fs').onclick = act.fs;
+$('tbtip').addEventListener('payloadchange', e => { $('tbtipc').textContent = e.detail.value || ''; });
+
+uiSet($('autoflip'), 'checked', autoFlip);
+$('autoflip').addEventListener('checkedchange', e => {
+  autoFlip = !!e.detail.value; save();
+  if (mode === 'local') { const want = autoFlip ? game.turn() === 'b' : false; if (want !== flipped) turnBoard(want); }
 });
-document.querySelectorAll('#mode button').forEach(b => { b.onclick = () => { if (b.dataset.m !== mode) setMode(b.dataset.m); }; });
-$('lvlname').textContent = LV[$('level').value - 1].n;
+function setLevel(v, commit) {
+  lvl = Math.max(1, Math.min(10, Math.round(+v) || 4)); $('lvlname').textContent = LV[lvl - 1].n;
+  if (commit) { uiSet($('level'), 'value', lvl); if (!searching) applyLevel(); save(); if (mode === 'ai') render(); }
+}
+uiSet($('level'), 'value', lvl);
+customElements.whenDefined('ui-slider').then(() => { $('level').format = v => (LV[Math.round(v) - 1] || LV[0]).n; });
+$('level').addEventListener('valuechange', e => setLevel(e.detail.value, false));
+$('level').addEventListener('valuecommit', e => setLevel(e.detail.value, true));
+function setSide(c) { choice = c; uiSet($('side'), 'value', c); save(); newGame(); }
+uiSet($('side'), 'value', choice);
+$('side').addEventListener('valuechange', e => { if (e.detail.value) setSide(e.detail.value); });
+$('mode').addEventListener('valuechange', e => { if (e.detail.value && e.detail.value !== mode) setMode(e.detail.value); });
+$('goonline').onclick = () => setMode('online');
+$('lvlname').textContent = LV[lvl - 1].n;
+if (/Mac|iPhone|iPad/.test(navigator.platform)) { $('kbdcmd').textContent = '⌘ K'; $('cmdbtn').setAttribute('aria-keyshortcuts', 'Meta+K'); }
+
+/* ---------- menu drawer: a side panel on wide screens, a bottom sheet on phones ---------- */
+const menu = $('menu'), narrow = matchMedia('(max-width: 700px)');
+function placeMenu() {
+  if (narrow.matches) { menu.setAttribute('side', 'bottom'); menu.setAttribute('snap-points', '0.46,0.92'); menu.setAttribute('default-snap-point', '0.46'); menu.setAttribute('modal-above', '0.46'); }
+  else { menu.setAttribute('side', 'right'); ['snap-points', 'default-snap-point', 'modal-above'].forEach(a => menu.removeAttribute(a)); }
+}
+placeMenu();
+narrow.addEventListener('change', () => { if (upgraded(menu)) menu.open = false; placeMenu(); });
+menu.addEventListener('openchange', e => document.body.classList.toggle('menu-open', !!e.detail.value));
+function showTab(t) {
+  uiSet($('tabs'), 'value', t);
+  customElements.whenDefined('ui-drawer').then(() => { if (!menu.open) { menu.open = true; document.body.classList.add('menu-open'); } });
+}
+
+/* ---------- command palette (ui-sdk Command in a Dialog, Ctrl/⌘+K) ---------- */
+const cmdk = $('cmdk'), cmd = $('cmd');
+function commands() {
+  const online = mode === 'online', n = game.history().length;
+  const pick = (cur, v, label) => ({value:v, label:(cur ? '● ' : '○ ') + label});
+  return [
+    {type:'group', label:'Game', items:[
+      {value:'new', label:'New game', disabled:online},
+      {value:'undo', label:'Take back move', disabled:online || !usable('undo')},
+      {value:'hint', label:'Hint: ask Stockfish', disabled:online || !usable('hintb')},
+      {value:'flip', label:'Flip board', keywords:['rotate', 'turn']},
+      {value:'fs', label:isFs() ? 'Exit full screen' : 'Full screen', keywords:['fullscreen', 'maximise', 'maximize']},
+      {value:'pgn', label:'Copy PGN', disabled:!n, keywords:['export', 'clipboard']}]},
+    {type:'group', label:'Review', items:[
+      {value:'first', label:'Go to first position', disabled:!n},
+      {value:'prev', label:'Previous move', disabled:cur() === 0},
+      {value:'next', label:'Next move', disabled:viewPly === null},
+      {value:'last', label:'Go to current position', disabled:viewPly === null}]},
+    {type:'group', label:'Play', items:[
+      {value:'mode', label:'Game mode…', keywords:['online', 'two players', 'stockfish'], items:[
+        pick(mode === 'ai', 'mode:ai', 'vs Stockfish'), pick(mode === 'local', 'mode:local', 'Two players'), pick(online, 'mode:online', 'Online')]},
+      {value:'side', label:'Play as…', keywords:['colour', 'color', 'white', 'black'], disabled:mode !== 'ai', items:[
+        pick(choice === 'w', 'side:w', 'White'), pick(choice === 'b', 'side:b', 'Black'), pick(choice === 'r', 'side:r', 'Random')]},
+      {value:'lvl', label:'Strength…', keywords:['level', 'difficulty', 'elo'], disabled:mode !== 'ai', items:LV.map((L, i) => pick(lvl === i + 1, 'lvl:' + (i + 1), (i + 1) + ' · ' + L.n))}]},
+    {type:'group', label:'Look', items:[
+      {value:'mood', label:'Mood…', keywords:['theme', 'colours', 'colors'], items:THEMES.map((t, i) => pick(theme === i, 'mood:' + i, t.n))},
+      {value:'fx:' + (fx === 'full' ? 'lite' : 'full'), label:fx === 'full' ? 'Effects: switch to Lite' : 'Effects: switch to Full', keywords:['performance', 'lights', 'motion']}]},
+    {type:'group', label:'Panel', items:[['play', 'Play'], ['moves', 'Moves'], ['online', 'Online'], ['settings', 'Settings']].map(([v, l]) => ({value:'tab:' + v, label:'Show ' + l + ' tab'}))}];
+}
+function runCmd(v) {
+  const [k, arg] = v.split(':');
+  if (act[k] && !arg) { act[k](); return true; }
+  if (!arg) return false;
+  if (k === 'mode') { if (arg !== mode) setMode(arg); }
+  else if (k === 'side') setSide(arg);
+  else if (k === 'lvl') setLevel(arg, true);
+  else if (k === 'mood') { applyTheme(+arg); save(); render(); }
+  else if (k === 'fx') { applyFx(arg); save(); }
+  else if (k === 'tab') showTab(arg);
+  else return false;
+  return true;
+}
+customElements.whenDefined('ui-command').then(() => { cmd.items = commands(); });
+function resetPalette() {
+  if (!upgraded(cmd)) return;
+  cmd.items = commands(); cmd.api.setPages([]); cmd.api.setQuery('');
+  $('cmdcrumb').textContent = '>';
+}
+cmdk.addEventListener('openchange', e => { if (e.detail.value) resetPalette(); });
+// the palette's trigger lives in the menu, which is usually closed, so Ctrl/⌘+K is bound here
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+  e.preventDefault();
+  if (!upgraded(cmdk)) return;
+  if (cmdk.open) cmdk.open = false; else { resetPalette(); cmdk.open = true; }
+});
+cmd.addEventListener('pageschange', e => {
+  const pg = e.detail.value, top = pg[pg.length - 1], it = commands().flatMap(g => g.items).find(x => x.value === top);
+  $('cmdcrumb').textContent = it ? '> ' + it.label.replace('…', '') + ' >' : '>';
+});
+cmd.addEventListener('action', e => { if (runCmd(e.detail.value)) cmdk.open = false; });
 setMode(mode);
 }
