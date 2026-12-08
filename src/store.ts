@@ -12,11 +12,6 @@ import { FIREBASE_CONFIG } from './firebase-config';
 import type { Db, DocHandle, Snap } from './online-db';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
-declare global {
-  interface Document { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void }
-  interface HTMLElement { webkitRequestFullscreen?: () => void }
-}
-
 type MoveInput = string | { from: string; to: string; promotion?: string };
 type Anim = Move | null | undefined;
 export type OnlineSection = 'games' | 'lobbies' | 'board';
@@ -615,28 +610,6 @@ setInterval(() => {
 }, 15000);
 window.addEventListener('pagehide', () => { if (net.queue && net.db) net.db.doc('queue/' + net.uid).delete().catch(() => {}); });
 
-/* ---------- full screen ---------- */
-export const isFs = () => !!dom.stage && (document.fullscreenElement === dom.stage || document.webkitFullscreenElement === dom.stage || document.body.classList.contains('max'));
-function enterFs() {
-  const stage = dom.stage; if (!stage) return;
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  const fallback = () => { document.body.classList.add('max'); emit(); };
-  try {
-    if (navigator.maxTouchPoints > 0) fallback();   // touch devices: fill the page instead (iPad Safari interrupts real full screen with prompts)
-    else if (stage.requestFullscreen) stage.requestFullscreen().then(emit, fallback);
-    else if (stage.webkitRequestFullscreen) { stage.webkitRequestFullscreen(); setTimeout(() => { if (!isFs()) fallback(); else emit(); }, 300); }
-    else fallback();
-  } catch { fallback(); }
-}
-export function exitFs() {
-  document.body.classList.remove('max');
-  try { if (document.fullscreenElement) void document.exitFullscreen(); else if (document.webkitFullscreenElement) document.webkitExitFullscreen?.(); } catch { /* not in full screen */ }
-  emit();
-}
-document.addEventListener('fullscreenchange', () => emit());
-document.addEventListener('webkitfullscreenchange', () => emit());
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('max')) exitFs(); });
-
 /* ---------- dialogs: promotion and game over share one dialog; its close parts carry the choice ---------- */
 function openDlg(d: Dlg) { S.dlg = d; S.dlgOpen = true; emit(); }
 function closeDlg() { if (S.dlgOpen) { S.dlgOpen = false; S.pendingPromo = null; } }
@@ -717,7 +690,7 @@ function tiltTo(x: number, y: number) {
 }
 export let dragging = false;
 export const setDragging = (v: boolean) => { dragging = v; };
-const tiltOn = () => mo('tilt') && !dragging && !isFs();
+const tiltOn = () => mo('tilt') && !dragging;
 if (!reduceMotion) {
   if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
     window.addEventListener('pointermove', e => {
@@ -797,7 +770,6 @@ export const act = {
     render();
     if (S.mode === 'ai' && S.game.turn() !== S.me) search('move');
   },
-  fs: () => isFs() ? exitFs() : enterFs(),
   pgn: () => copyPgn(),
   settings: () => openSettings(),
   first: () => goto(0), prev: () => goto(cur() - 1), next: () => goto(cur() + 1), last: () => goto(Infinity),
@@ -848,7 +820,6 @@ export function commands(): CmdGroup[] {
       { value: 'undo', label: 'Take back move', disabled: online || undoOff() },
       { value: 'hint', label: 'Hint: ask Stockfish', disabled: online || hintOff() },
       { value: 'flip', label: 'Flip board', keywords: ['rotate', 'turn'] },
-      { value: 'fs', label: isFs() ? 'Exit full screen' : 'Full screen', keywords: ['fullscreen', 'maximise', 'maximize'] },
       { value: 'pgn', label: 'Copy PGN', disabled: !n, keywords: ['export', 'clipboard'] }] },
     { type: 'group', label: 'Review', items: [
       { value: 'first', label: 'Go to first position', disabled: !n },

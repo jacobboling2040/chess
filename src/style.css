@@ -110,20 +110,6 @@ button.alt{background:color-mix(in srgb,var(--pb) 22%,transparent);border-color:
 .reviewing .frame{box-shadow:0 0 0 2px var(--acc),0 0 30px color-mix(in srgb,var(--acc) 35%,transparent),0 22px 50px rgba(0,0,0,.65)}
 .revnote{font-size:13px;color:var(--mute);min-height:20px}
 
-/* ---------- full screen ---------- */
-.fsonly{display:none}
-.stage:fullscreen,body.max .stage{position:fixed;inset:0;z-index:100;display:grid;grid-auto-flow:column;place-content:center;gap:12px;padding:64px 16px 16px;background:radial-gradient(ellipse at 50% 40%,var(--f1),var(--bg) 75%)}
-.stage:fullscreen,body.max .stage{--s:min(100vw - 84px,100vh - 190px)}
-@supports(height:100dvh){body.max .stage{--s:min(100vw - 84px,100dvh - 190px)}}
-body.max .stage{padding:calc(64px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));touch-action:none;overscroll-behavior:none}
-body.max .fsbar{top:calc(12px + env(safe-area-inset-top))}
-html:has(body.max){overflow:hidden}
-.stage:fullscreen .fsonly,body.max .fsonly{display:flex}
-.fsbar{position:absolute;top:12px;left:16px;right:16px;justify-content:space-between;align-items:center;gap:12px;color:var(--ink)}
-.fsstat{display:flex;align-items:center;gap:10px;font:600 17px/1.2 var(--fb)}
-.fsbar button{background:rgba(255,255,255,.06);color:var(--ink);border-color:var(--line)}
-body.max{overflow:hidden}
-.stage:fullscreen,body.max .stage{animation:fade .25s ease-out}
 .cbx{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink);min-height:44px;cursor:pointer;text-transform:none;letter-spacing:0}
 .cbx input{width:20px;height:20px;accent-color:var(--acc)}
 .frame{will-change:transform}

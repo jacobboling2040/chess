@@ -11,7 +11,6 @@ function Icon({ size = 16, width = 2, square = true, children }: { size?: number
 export const ChevronDown = () => <Icon size={12} width={2.4}><path d="M3 6l5 5 5-5" /></Icon>;
 export const ChevronRight = () => <Icon size={10} width={2.6}><path d="M6 3l5 5-5 5" /></Icon>;
 export const FlipIcon = () => <Icon><path d="M5 2v12M2 11l3 3 3-3M11 14V2M8 5l3-3 3 3" /></Icon>;
-export const FsIcon = () => <Icon><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4" /></Icon>;
 export const MenuIcon = () => <Icon size={18}><path d="M2 4h12M2 8h12M2 12h12" /></Icon>;
 export const CloseIcon = () => <Icon><path d="M3 3l10 10M13 3L3 13" /></Icon>;
 export const BackIcon = () => <Icon><path d="M10 3L5 8l5 5" /></Icon>;
