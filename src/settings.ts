@@ -8,6 +8,9 @@ export type Section = 'board' | 'light' | 'motion' | 'ui';
 interface Slider { k: string; t: string; min: number; max: number; d: number; u: string; f?: (v: number) => string }
 interface SettingDef { sec: Section; k?: string; t?: string; d?: boolean; s?: Slider; only?: boolean }
 
+/** Stockfish move delay, stored in tenths of a second */
+export const fmtDelay = (v: number) => v ? (v / 10).toFixed(1) + ' s' : 'Off';
+
 export const SETTINGS = [
   { sec: 'board', k: 'coords', t: 'Coordinates', d: true },
   { sec: 'board', k: 'targets', t: 'Show legal moves', d: true },
@@ -18,7 +21,7 @@ export const SETTINGS = [
   { sec: 'board', only: true, s: { k: 'psize', t: 'Piece size', min: 70, max: 130, d: 100, u: '%' } },
   { sec: 'board', k: 'evalbar', t: 'Evaluation bar (vs Stockfish)', d: true },
   /* tenths of a second; the least time Stockfish takes per move, thinking included */
-  { sec: 'board', only: true, s: { k: 'sfDelay', t: 'Stockfish move delay', min: 0, max: 100, d: 0, u: '', f: (v: number) => v ? (v / 10).toFixed(1) + ' s' : 'Off' } },
+  { sec: 'board', only: true, s: { k: 'sfDelay', t: 'Stockfish move delay', min: 0, max: 100, d: 0, u: '', f: fmtDelay } },
   { sec: 'board', k: 'plates', t: 'Player name plates', d: true },
   { sec: 'board', k: 'caps', t: 'Captured pieces and score', d: true },
   { sec: 'light', k: 'glow', t: 'Piece lights', d: true, s: { k: 'glowAmt', t: 'Brightness', min: 10, max: 100, d: 100, u: '%' } },

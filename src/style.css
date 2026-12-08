@@ -216,7 +216,7 @@ button.wide{width:100%}
 .moods .sw i+i{background:var(--sd);color:var(--sb)}
 .mname{font-size:11px;line-height:1.2}
 .lvlhead{display:flex;justify-content:space-between;align-items:baseline}
-#lvlname{color:var(--acc);font-weight:600}
+#lvlname,.lvlval{color:var(--acc);font-weight:600}
 [data-slot=slider-control]{display:flex;align-items:center;height:30px;touch-action:none;cursor:pointer}
 [data-slot=slider-track]{position:relative;width:100%;height:4px;background:var(--line);border-radius:1px}
 [data-slot=slider-indicator]{background:var(--acc);box-shadow:0 0 8px var(--acc)}
