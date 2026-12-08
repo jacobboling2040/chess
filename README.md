@@ -30,6 +30,9 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `firestore.rules` | Firestore security rules |
 | `firebase.json` | Firebase CLI config for deploying the rules and running the local emulator |
 | `.github/workflows/deploy.yml` | Builds the site and deploys it to GitHub Pages on every push to `main` |
+| `.github/workflows/ci.yml` | Typechecks and builds every pull request (the required `typecheck-build` check) |
+| `.github/rulesets/main.json` | The branch ruleset protecting `main` |
+| `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` | How to contribute, how to report security problems, and notes for coding agents |
 
 Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [firebase](https://www.npmjs.com/package/firebase) (online play), [React](https://react.dev), [@ui-sdk/react](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
 
@@ -155,3 +158,11 @@ Run `npm run dev`, then open `http://localhost:5173/?emulator` in two browsers (
 - **Ratings are client-trusted.** The rules stop players from editing other players' ratings, but a determined player could inflate their own. Server-side checks need Cloud Functions, which require the paid Blaze plan.
 - Old queue entries and abandoned lobbies stay in Firestore. The app ignores queue entries older than 5 minutes and lobbies older than 3 hours. To delete them automatically, add a Firestore TTL policy on `created` or a scheduled function.
 - Ideas for later: chess clocks, a rematch button, and server-side move validation.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the rules on `main` and how to check a change, and [SECURITY.md](SECURITY.md) to report a security problem privately.
+
+## License
+
+[GNU GPL v3 or later](LICENSE). The bundled Stockfish is also GPLv3 (`public/stockfish.COPYING`).
