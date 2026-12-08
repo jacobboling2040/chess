@@ -1,0 +1,8 @@
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  // Relative base so the build works under any GitHub Pages path (e.g. /chess/).
+  base: './',
+  // The Firebase chunk (~570 kB) only loads when someone opens the Online tab.
+  build: { chunkSizeWarningLimit: 650 },
+});
