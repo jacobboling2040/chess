@@ -1,12 +1,31 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Color, Move, PieceSymbol, Square } from 'chess.js';
-import { FILES, S, addPremove, boardMounted, canMove, clearMarks, clearPremoves, curSet, dom, emit, evalTitle, goto, mo, plateName, plateStat, posAt, prePieces, preTargets, premoveSide, render, setDragging, setDrop, clearDrop, side, sqEl, sqName, toggleMark, tryMove, type MarkColor } from './store';
+import { FILES, S, addPremove, boardMounted, canMove, clearMarks, clearPremoves, curSet, dom, emit, evalTitle, fxBurst, fxHost, fxLit, goto, groundTier, lightNow, pieceLight, mo, plateName, plateStat, posAt, prePieces, premoveSide, render, selTargets, setDragging, setDrop, clearDrop, side, sqEl, sqName, toggleMark, tryMove, type MarkColor } from './store';
 import { pieceChar, pieceEl } from './packs';
 import { Plan } from './Plan';
 
 /** A piece in the current set. data-p picks its image when the set is made of images (see packs.applySetCss). */
-export function Piece({ c, t }: { c: Color; t: PieceSymbol }) {
-  return <span className={'pc ' + c} data-p={c + t}>{pieceChar(curSet(), t)}</span>;
+export function Piece({ c, t, style }: { c: Color; t: PieceSymbol; style?: CSSProperties }) {
+  return <span className={'pc ' + c} data-p={c + t} style={style}>{pieceChar(curSet(), t)}</span>;
+}
+/** The light a piece stands in, as CSS variables its colour is mixed from (style.css, .fx-lit): colour, amount and dimming. */
+function litStyle(l: ReturnType<typeof pieceLight>): CSSProperties | undefined {
+  return l ? { '--tc': l.col, '--ta': l.amt + '%', '--td': l.dim + '%' } as CSSProperties : undefined;
+}
+
+/** a square's screen column and row, honouring the board's orientation */
+const colOf = (s: Square) => S.flipped ? 7 - FILES.indexOf(s[0]!) : FILES.indexOf(s[0]!);
+const rowOf = (s: Square) => S.flipped ? Number(s[1]) - 1 : 8 - Number(s[1]);
+/* hovering (or dragging over) a move target flares its dot and sheds sparks; capture brackets go red-hot */
+let hot: HTMLElement | null = null;
+function hover(x: number, y: number) {
+  const el = S.sel ? document.elementFromPoint(x, y)?.closest<HTMLElement>('#board .sq') ?? null : null;
+  const t = el && (el.classList.contains('mv') || el.classList.contains('cap')) ? el : null;
+  if (t === hot) return;
+  hot?.classList.remove('hot'); hot = t;
+  if (!t || !mo('tgtfx')) return;
+  t.classList.add('hot');
+  fxBurst(t.dataset.s as Square, 'spark', t.classList.contains('cap') ? 10 : 6, t.classList.contains('cap') ? '#ff6a2a' : undefined);
 }
 
 let drag: { from: Square; el: HTMLSpanElement; moved: boolean; x: number; y: number } | null = null;
@@ -49,6 +68,7 @@ function onDown(e: ReactPointerEvent<HTMLDivElement>) {
   } else { S.sel = null; render(); }
 }
 function onMove(e: ReactPointerEvent) {
+  hover(e.clientX, e.clientY);
   if (drawing && S.drawing) {
     const to = sqAt(e.clientX, e.clientY) ?? S.drawing.from;
     if (to !== S.drawing.to) { S.drawing = { ...S.drawing, to }; emit(); }
@@ -96,9 +116,8 @@ function Squares() {
   // on the opponent's turn the board shows your pieces where the queued premoves will put them
   const pre = live && !!S.premoves.length, pcs = pre ? prePieces() : null;
   const preTo = new Set(live ? S.premoves.map(m => m.to) : []);
-  const targets: { to: Square; ep: boolean }[] = !S.sel || !live ? []
-    : canMove() ? S.game.moves({ square: S.sel, verbose: true }).map(m => ({ to: m.to, ep: m.isEnPassant() }))
-    : preTargets(S.sel).map(to => ({ to, ep: false }));
+  const targets = selTargets();
+  const lm = fxLit() ? lightNow() : null;   // the glyph ramp and lit pieces show only while the effects layer draws the light
   let kingSq: Square | null = null;
   if (g.inCheck()) for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
     const s = (FILES[c]! + (8 - r)) as Square, p = g.get(s);
@@ -116,13 +135,15 @@ function Squares() {
     if (kingSq === s) cls += ' chk';
     if (t) cls += p || t.ep ? ' cap' : ' mv';
     if (S.dragFrom === s) cls += ' dragfrom';
-    const gx = S.GX[s];
+    const gt = groundTier(lm, s), gx = S.GX[s]?.[gt.tier];
+    // move dots light up outward from the piece (--rd: king steps away) and pulse out of step with each other (--pd)
+    const dot = t && S.sel ? { '--rd': Math.max(Math.abs(c - colOf(S.sel)), Math.abs(r - rowOf(S.sel))), '--pd': ((r * 5 + c * 3) % 7) * 230 + 'ms' } as CSSProperties : undefined;
     out.push(
-      <div key={s} className={cls} data-s={s} role="gridcell" aria-label={s + (p ? ' ' + (p.color === 'w' ? 'white ' : 'black ') + p.type : '')}>
-        {gx && <span className="gx" aria-hidden="true">{gx}</span>}
+      <div key={s} className={cls} data-s={s} style={dot} role="gridcell" aria-label={s + (p ? ' ' + (p.color === 'w' ? 'white ' : 'black ') + p.type : '')}>
+        {gx && <span className={'gx' + (gt.cold ? ' cold' : '')} data-t={gt.tier} aria-hidden="true">{gx}</span>}
         {c === 0 && <span className="co r">{s[1]}</span>}
         {r === 7 && <span className="co f">{s[0]}</span>}
-        {p && <><i className={'glow ' + p.color} /><Piece c={p.color} t={p.type} /></>}
+        {p && <><i className={'glow ' + p.color} /><Piece c={p.color} t={p.type} style={litStyle(pieceLight(lm, s))} /></>}
       </div>,
     );
   }
@@ -177,7 +198,9 @@ export function BoardColumn() {
         </div>
         <div className="tilt" ref={tiltRef}>
           <div className="frame">
-            <div id="board" ref={boardRef} role="grid" aria-label="Chess board" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onContextMenu={e => e.preventDefault()}>
+            <div id="board" ref={boardRef} role="grid" aria-label="Chess board" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={() => hover(-1, -1)} onContextMenu={e => e.preventDefault()}>
+              {/* the effects canvas (fx.ts) draws in here, over the squares and under the pieces */}
+              <div className="fxl" ref={fxHost} aria-hidden="true" />
               <Squares />
             </div>
             {/* outside #board: inside it, the overlay would join the blend group of the moving piece lights */}

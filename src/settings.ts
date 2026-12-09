@@ -24,6 +24,13 @@ export const SETTINGS = [
   { sec: 'board', only: true, s: { k: 'sfDelay', t: 'Stockfish move delay', min: 0, max: 100, d: 0, u: '', f: fmtDelay } },
   { sec: 'board', k: 'plates', t: 'Player name plates', d: true },
   { sec: 'board', k: 'caps', t: 'Captured pieces and score', d: true },
+  /* the WebGL effects layer (fx.ts): it replaces the CSS piece lights and glow when it runs, and they come back if it can't */
+  { sec: 'light', k: 'lighting', t: 'Stepped lighting', d: true, s: { k: 'darkAmt', t: 'Darkness', min: 0, max: 85, d: 35, u: '%' } },
+  { sec: 'light', k: 'block', t: 'Pieces cast shadows', d: true },
+  { sec: 'light', k: 'flicker', t: 'Flickering lights', d: true, s: { k: 'flickAmt', t: 'Flicker', min: 10, max: 100, d: 40, u: '%' } },
+  { sec: 'light', k: 'bloom', t: 'Bloom', d: true },
+  { sec: 'light', k: 'embers', t: 'Drifting embers', d: true, s: { k: 'emberAmt', t: 'Amount', min: 10, max: 100, d: 100, u: '%' } },
+  { sec: 'light', k: 'hiq', t: 'High-quality effects', d: true },
   { sec: 'light', k: 'glow', t: 'Piece lights', d: true, s: { k: 'glowAmt', t: 'Brightness', min: 10, max: 100, d: 100, u: '%' } },
   { sec: 'light', only: true, s: { k: 'glowSize', t: 'Light radius', min: 120, max: 420, d: 260, u: '%' } },
   { sec: 'light', k: 'halo', t: 'Glow around pieces', d: true },
@@ -31,6 +38,9 @@ export const SETTINGS = [
   { sec: 'light', k: 'shadow', t: 'Board shadow', d: true },
   { sec: 'light', k: 'grain', t: 'Film grain', d: true, s: { k: 'grainAmt', t: 'Amount', min: 1, max: 30, d: 7, u: '%' } },
   { sec: 'light', k: 'vig', t: 'Vignette', d: true, s: { k: 'vigAmt', t: 'Darkness', min: 5, max: 100, d: 55, u: '%' } },
+  /* the motion level (docs/look-and-feel.md): on is Lively (more flicker, embers, glyph shimmer and parallax), off is Gentle */
+  { sec: 'motion', k: 'lively', t: 'Lively motion (off: gentle)', d: true },
+  { sec: 'motion', k: 'breathe', t: 'Pieces breathe', d: true },
   { sec: 'motion', k: 'tilt', t: 'Board leans toward the pointer', d: true, s: { k: 'tiltAmt', t: 'Lean', min: 20, max: 300, d: 100, u: '%' } },
   { sec: 'motion', k: 'slide', t: 'Animate moves', d: true, s: { k: 'speed', t: 'Speed', min: 40, max: 250, d: 100, u: '%' } },
   { sec: 'motion', k: 'capfx', t: 'Capture effect', d: true },
@@ -38,6 +48,7 @@ export const SETTINGS = [
   { sec: 'motion', k: 'pulse', t: 'Pulse when in check', d: true },
   { sec: 'motion', k: 'intro', t: 'Pieces drop in on a new game', d: true },
   { sec: 'motion', k: 'planfx', t: 'Animate arrows and premoves', d: true },
+  { sec: 'motion', k: 'tgtfx', t: 'Animate move dots', d: true },
   { sec: 'motion', k: 'uianim', t: 'Menu and dialog animations', d: true },
   { sec: 'ui', k: 'chip', t: 'Mode button on the board', d: true },
   { sec: 'ui', only: true, s: { k: 'cornerOp', t: 'Corner buttons when idle', min: 15, max: 100, d: 55, u: '%' } },
@@ -64,10 +75,13 @@ export const isAmt = (k: unknown): k is AmtKey => AMT_KEYS.includes(k as AmtKey)
 export type PresetName = 'full' | 'lite' | 'minimal';
 export const PRESETS: Record<PresetName, Partial<Record<FlagKey, boolean>>> = {
   full: {},
-  lite: { glow: false, tilt: false, grain: false, halo: false },
-  minimal: { glow: false, tilt: false, grain: false, halo: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false, planfx: false },
+  lite: { glow: false, tilt: false, grain: false, halo: false, flicker: false, bloom: false, hiq: false, lively: false },
+  // Minimal must never load the effects layer: lighting and embers are the switches that start it
+  minimal: { glow: false, tilt: false, grain: false, halo: false, lively: false, breathe: false, lighting: false, flicker: false, bloom: false, embers: false, hiq: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false, planfx: false, tgtfx: false },
 };
 export const isPreset = (p: unknown): p is PresetName => p === 'full' || p === 'lite' || p === 'minimal';
+
+export const defaultFlag = (k: FlagKey) => DEFS.find(x => x.k === k)?.d ?? true;
 
 export function defaultCfg(): Cfg {
   const c: Record<string, unknown> = { colors: {}, pieces: 'glyph', anim: 'slide' };
@@ -81,6 +95,9 @@ export function loadCfg(saved: unknown, legacyFx: unknown): Cfg {
   if (saved && typeof saved === 'object') {
     const s = saved as Record<string, unknown>;
     for (const k of FLAG_KEYS) if (typeof s[k] === 'boolean') cfg[k] = s[k];
+    // a save from before a switch existed: if it was a preset, the new switch follows that preset (so Minimal stays minimal)
+    const had = FLAG_KEYS.filter(k => typeof s[k] === 'boolean'), p = (Object.keys(PRESETS) as PresetName[]).find(p => had.every(k => cfg[k] === (PRESETS[p][k] ?? defaultFlag(k))));
+    if (p && had.length < FLAG_KEYS.length) for (const k of FLAG_KEYS) if (!had.includes(k)) cfg[k] = PRESETS[p][k] ?? defaultFlag(k);
     for (const k of AMT_KEYS) if (typeof s[k] === 'number') cfg[k] = s[k];
     if (s.colors && typeof s.colors === 'object') cfg.colors = s.colors as Cfg['colors'];
     // kept even if that set isn't registered yet: one added from code may arrive after the settings load

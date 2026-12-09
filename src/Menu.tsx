@@ -140,7 +140,7 @@ function ResetAll() {
   return <button id="resetall" onClick={() => { if (armed) { setArmed(false); resetAll(); } else setArmed(true); }}>{armed ? 'Tap again to reset everything' : 'Reset all settings'}</button>;
 }
 
-const PRESET_BUTTONS = [['full', 'Full', 'Every effect on'], ['lite', 'Lite', 'No lights, lean or grain: easy on slower phones'], ['minimal', 'Minimal', 'Flat board, no atmosphere']] as const;
+const PRESET_BUTTONS = [['full', 'Full', 'Every effect on'], ['lite', 'Lite', 'Fewer particles; no flicker, bloom, lean or grain: easy on slower phones'], ['minimal', 'Minimal', 'Flat board, no atmosphere']] as const;
 
 function SettingsView() {
   const preset = curPreset();
