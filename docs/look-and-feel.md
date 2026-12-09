@@ -56,7 +56,9 @@ Both levels: motion stops when the tab is hidden, and reduced motion (the OS set
 
 ## Particles
 
-- Embers, dust, snow, motes: small, soft, additive, and drawn above the floor but below or around the pieces. They brighten as they pass through light.
+- **Every particle is a glyph**: a character, in the same text look as the ground and the pieces. Embers, sparks, dust, snow, motes and bubbles are all drawn as characters. No soft round dots, no blurry sprites.
+- Particles are drawn above the floor but below the pieces. They brighten as they pass through light.
+- **A particle that gives off light (an ember, a firefly) lights the floor it is over.** The square under it steps up one light band while it's there and takes the particle's colour, the way a piece's light does. It never lights a square above the brightness of a piece's own light. Particles that only catch light (snow, dust) light nothing. This is a first try: judge it by eye, and on a phone for speed.
 - Each mood gets its own set (Forest: embers and fireflies; Snowfield: snow; and so on). That's planned work, not done yet.
 - Never enough to hide a square or a piece.
 
@@ -74,6 +76,7 @@ Darkness, shadow, glyph texture and particles never cover these:
 - Black overlays that make squares hard to read, or any square that looks empty when it isn't
 - Soft, blurry blob shadows under pieces
 - Glossy, shiny, glassy or plastic-looking effects
+- Particles that aren't glyphs: soft dots, sprites or halos
 - Flicker or pulses fast enough to notice from across the room
 - Effects that move the board or pieces while the player is dragging
 - Effects that only work on a fast desktop: everything needs a cheaper path (Lite) and an off switch (Minimal)
@@ -87,6 +90,8 @@ Every effect has a switch, most have a slider, and all respect **Full / Lite / M
 - 2026-12-08: flicker was too strong; made slower and shallower.
 - 2026-12-08: wanted more shadows and pieces that sit on the board; blob contact and cast shadows were tried and felt too heavy and wrong for the style. Direction since: keep pieces flat, give them presence through light, parallax and idle life, and draw shadow as glyph density.
 - 2026-12-08: decided **Lively** is the default motion level; every piece breathes gently; pieces noticeably take on the light colour; shadowed squares get a cooler tint.
+
+- 2026-12-09: decided **every particle is a glyph** (the embers, sparks and motes built so far are soft dots and need redrawing as characters), and that a glowing particle lights the floor under it by one band. Chosen over a plain glyph and over a glyph with a fading trail.
 
 ## Open questions
 
