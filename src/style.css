@@ -310,7 +310,9 @@ button.wide{width:100%}
 @media (hover:hover) and (pointer:fine){.corner .drawbtn:not(.on){display:none}}
 
 /* ---------- planning overlay (Plan.tsx): lit-pixel arrows, bracket circles, lantern-lit premoves ---------- */
-.plan{position:absolute;inset:var(--fpad);z-index:5;pointer-events:none}
+/* the marks lean with the pieces, so they read as sitting on top of the board, not painted on it */
+.plan{position:absolute;inset:var(--fpad);z-index:5;pointer-events:none;--pk:7px;translate:calc(var(--px) * var(--pk) * var(--tk)) calc(var(--py) * var(--pk) * var(--tk));transition:translate .7s cubic-bezier(.2,.7,.3,1)}
+.no-lively .plan{--pk:5px}
 .plan svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .plan svg *{transform-box:fill-box;transform-origin:center}
 /* mark colours follow the mood: plain is the light itself, the modifiers tint it */
@@ -320,8 +322,13 @@ button.wide{width:100%}
 .mk.c-b{--mc:color-mix(in srgb,#4fa2ff 75%,var(--lw))}
 .mk rect{stroke:none}
 .mk rect.halo{opacity:.2}
+/* a soft shadow under every pixel and bracket, offset down, so marks float over the pieces and lit floor */
+.mk rect.sd{fill:#000;opacity:.22}
+.mk path.sd{stroke:#000;stroke-width:.14;stroke-opacity:.3;transform:translate(.015px,.035px)}
 .mk .br,.mk .ret{fill:none;stroke-width:.06;stroke-linecap:square}
 .mk path.halo{stroke-width:.16;stroke-opacity:.2}
+/* an older mark that a newer one crosses steps back, so the newest reads first */
+.mk.under{opacity:.5}
 .mk .gly{stroke:none;font:700 .32px/1 var(--fb);text-anchor:middle;dominant-baseline:central}
 /* stroke-opacity, not opacity: an opacity animation gets its own compositor layer, which upsets the blended piece lights below */
 .aim .ret{stroke-width:.05;animation:blink 1s steps(1) infinite}
@@ -434,9 +441,9 @@ a.linkbtn{display:inline-flex;align-items:center}
 .no-tgtfx .sq.mv::after,.no-tgtfx .sq.cap::after{animation:none}
 @media(prefers-reduced-motion:reduce){.sq.mv::after,.sq.cap::after{animation:none}}
 /* arrows and circles flicker with the lights while the effects layer draws them (fill and stroke opacity: paint only) */
-.fx-lit .mk rect:not(.halo){animation:mkflick 2.6s steps(5) infinite}
-.fx-lit .mk .br{animation:mkflickb 2.6s steps(5) infinite}
-.fx-lit.no-lively .mk rect:not(.halo),.fx-lit.no-lively .mk .br{animation-duration:4.4s}
+.fx-lit .mk rect:not(.halo,.sd){animation:mkflick 2.6s steps(5) infinite}
+.fx-lit .mk .br path:not([class]){animation:mkflickb 2.6s steps(5) infinite}
+.fx-lit.no-lively .mk rect:not(.halo,.sd),.fx-lit.no-lively .mk .br path:not([class]){animation-duration:4.4s}
 @keyframes mkflick{20%{fill-opacity:.8}45%{fill-opacity:1}70%{fill-opacity:.88}}
 @keyframes mkflickb{20%{stroke-opacity:.8}45%{stroke-opacity:1}70%{stroke-opacity:.88}}
 .no-lastmv .sq.last:not(.hintsq)::before{display:none}
