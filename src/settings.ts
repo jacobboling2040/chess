@@ -50,6 +50,8 @@ export const SETTINGS = [
   { sec: 'motion', k: 'tilt', t: 'Board leans toward the pointer', d: true, s: { k: 'tiltAmt', t: 'Lean', min: 20, max: 300, d: 100, u: '%' } },
   { sec: 'motion', k: 'slide', t: 'Animate moves', d: true, s: { k: 'speed', t: 'Speed', min: 40, max: 250, d: 100, u: '%' } },
   { sec: 'motion', k: 'capfx', t: 'Capture effect', d: true },
+  /* the debris and floor flashes of src/moments.ts, played on top of any animation style; the other switches keep their meaning */
+  { sec: 'motion', k: 'momentfx', t: 'Move, capture and check effects', d: true },
   { sec: 'motion', k: 'turnfx', t: 'Spin the board when it turns', d: true },
   { sec: 'motion', k: 'pulse', t: 'Pulse when in check', d: true },
   { sec: 'motion', k: 'intro', t: 'Pieces drop in on a new game', d: true },
@@ -83,7 +85,7 @@ export const PRESETS: Record<PresetName, Partial<Record<FlagKey, boolean>>> = {
   full: {},
   lite: { glow: false, tilt: false, grain: false, halo: false, flicker: false, bloom: false, hiq: false, lively: false, haze: false, airlight: false },
   // Minimal must never load the effects layer: lighting, embers, haze and glints are the switches that start it
-  minimal: { glow: false, tilt: false, grain: false, halo: false, lively: false, breathe: false, lighting: false, flicker: false, bloom: false, embers: false, airlight: false, haze: false, glints: false, grade: false, hiq: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false, planfx: false, tgtfx: false },
+  minimal: { glow: false, tilt: false, grain: false, halo: false, lively: false, breathe: false, lighting: false, flicker: false, bloom: false, embers: false, airlight: false, haze: false, glints: false, grade: false, hiq: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, momentfx: false, intro: false, turnfx: false, planfx: false, tgtfx: false },
 };
 export const isPreset = (p: unknown): p is PresetName => p === 'full' || p === 'lite' || p === 'minimal';
 
