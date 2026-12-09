@@ -4,8 +4,8 @@
    entry or from a hook (fx burst). Characters stay ASCII plus ° · ≈ ˙ × so phones never substitute a font. */
 
 export const GLYPHS: Record<string, string> = {
-  flake: '*+·', ember: '°·˙', firefly: '*·', soul: '°*', flame: '*+', plank: '·.°', bubble: 'o°.', wisp: '~≈-', dust: '.,~', leaf: ",'\"",
-  mote: '·.', spark: "'`+×", streak: '-/_', sand: '-_', drip: "'`", splash: '.:', silt: '.,', current: '≈~', heat: '~',
+  flake: '*+·', ember: "^'°", firefly: '*+', soul: '°*', flame: '^*', plank: '°+·', bubble: 'oO°', wisp: '~≈-', dust: ".,'~", leaf: ",'\"",
+  pollen: '·*', mote: "·'", spark: "'`+×", streak: '-/_', sand: '-_', drip: "'`", splash: '.:', silt: '.,', current: '≈~', heat: '~',
 };
 /** every distinct glyph, in the order of the glyph sheet fx.ts draws */
 export const ALL_GLYPHS: readonly string[] = [...new Set(Object.values(GLYPHS).join(''))];
@@ -40,33 +40,33 @@ const UP = -Math.PI / 2, DOWN = Math.PI / 2;
 
 export const KINDS = {
   // Forest
-  ember: { glyphs: 'ember', colors: ['lw', 'lw', 'lb', '#ffd9a0'], life: [4, 9], size: [.3, .42], alpha: .7, speed: [.15, .45], dir: UP, spread: .7, gravity: -.02, drag: .1, wobble: .12, wind: .3, light: .7 },
-  firefly: { glyphs: 'firefly', colors: ['#d8f07a', '#f4ff9a'], life: [6, 12], size: [.3, .4], alpha: .7, speed: [.05, .2], dir: 0, spread: Math.PI, gravity: 0, drag: .3, wobble: .25, wind: .1, light: .6, blink: { rate: .35, duty: .5 } },
-  leaf: { glyphs: 'leaf', colors: ['gl', '#a8b86a'], life: [6, 11], size: [.3, .4], alpha: .6, speed: [.08, .2], dir: DOWN, spread: .6, gravity: .01, drag: .2, wobble: .3, wind: .8, lit: true },
-  pollen: { glyphs: 'mote', colors: ['#e8e0a0'], life: [5, 10], size: [.3, .36], alpha: .5, speed: [.03, .1], dir: UP, spread: Math.PI, gravity: 0, drag: .3, wobble: .2, wind: .5, lit: true },
+  ember: { glyphs: 'ember', colors: ['lw', 'lw', 'lb', '#ffd9a0'], life: [4, 9], size: [.36, .44], alpha: .7, speed: [.15, .45], dir: UP, spread: .7, gravity: -.02, drag: .1, wobble: .12, wind: .3, light: .7 },
+  firefly: { glyphs: 'firefly', colors: ['#d8f07a', '#f4ff9a'], life: [6, 12], size: [.36, .44], alpha: .7, speed: [.05, .2], dir: 0, spread: Math.PI, gravity: 0, drag: .3, wobble: .25, wind: .1, light: .6, blink: { rate: .35, duty: .5 } },
+  leaf: { glyphs: 'leaf', colors: ['gl', '#a8b86a'], life: [6, 11], size: [.36, .44], alpha: .6, speed: [.08, .2], dir: DOWN, spread: .6, gravity: .01, drag: .2, wobble: .3, wind: .8, lit: true },
+  pollen: { glyphs: 'pollen', colors: ['#e8e0a0'], life: [5, 10], size: [.36, .44], alpha: .5, speed: [.03, .1], dir: UP, spread: Math.PI, gravity: 0, drag: .3, wobble: .2, wind: .5, lit: true },
   // Crypt
   wisp: { glyphs: 'wisp', colors: ['gl', 'ink'], life: [7, 13], size: [.34, .5], alpha: .45, speed: [.04, .12], dir: 0, spread: .5, gravity: -.005, drag: .2, wobble: .18, wind: .2, lit: true },
-  dust: { glyphs: 'dust', colors: ['gl', 'ink'], life: [6, 12], size: [.3, .38], alpha: .45, speed: [.01, .05], dir: UP, spread: Math.PI, gravity: 0, drag: .4, wobble: .05, wind: .1, lit: true },
+  dust: { glyphs: 'dust', colors: ['gl', 'ink'], life: [6, 12], size: [.36, .44], alpha: .45, speed: [.01, .05], dir: UP, spread: Math.PI, gravity: 0, drag: .4, wobble: .05, wind: .1, lit: true },
   soulspark: { glyphs: 'soul', colors: ['lw'], life: [5, 9], size: [.36, .5], alpha: .7, speed: [.1, .25], dir: UP, spread: .4, gravity: -.03, drag: .15, wobble: .1, light: .6, flicker: .2 },
-  drip: { glyphs: 'drip', colors: ['gl'], life: [.5, .9], size: [.3, .4], alpha: .6, speed: [.4, .8], dir: DOWN, spread: .05, gravity: 1.2, drag: 0, wobble: 0, lit: true, then: { kind: 'splash', n: 2 } },
-  splash: { glyphs: 'splash', colors: ['gl'], life: [.4, .8], size: [.3, .38], alpha: .5, speed: [.15, .4], dir: UP, spread: Math.PI, gravity: .6, drag: .5, wobble: 0, lit: true },
-  candle: { glyphs: 'flame', colors: ['#ffd08a'], life: [3, 6], size: [.3, .42], alpha: .7, speed: [.1, .25], dir: UP, spread: .5, gravity: -.03, drag: .2, wobble: .08, light: .5, flicker: .3 },
+  drip: { glyphs: 'drip', colors: ['gl'], life: [.5, .9], size: [.36, .44], alpha: .6, speed: [.4, .8], dir: DOWN, spread: .05, gravity: 1.2, drag: 0, wobble: 0, lit: true, then: { kind: 'splash', n: 2 } },
+  splash: { glyphs: 'splash', colors: ['gl'], life: [.4, .8], size: [.36, .44], alpha: .5, speed: [.15, .4], dir: UP, spread: Math.PI, gravity: .6, drag: .5, wobble: 0, lit: true },
+  candle: { glyphs: 'flame', colors: ['#ffd08a'], life: [3, 6], size: [.36, .44], alpha: .7, speed: [.1, .25], dir: UP, spread: .5, gravity: -.03, drag: .2, wobble: .08, light: .5, flicker: .3 },
   // Snowfield
   snow: { glyphs: 'flake', colors: ['ink', 'gl'], life: [7, 12], size: [.32, .46], alpha: .65, speed: [.12, .3], dir: DOWN, spread: .35, gravity: .01, drag: .1, wobble: .15, wind: 1, lit: true },
   streak: { glyphs: 'streak', colors: ['ink'], life: [.8, 1.6], size: [.32, .45], alpha: .45, speed: [.8, 1.6], dir: 0, spread: .15, gravity: 0, drag: .1, wobble: 0, wind: 1, lit: true, gustOnly: true },
   // Desert ruins
-  grit: { glyphs: 'dust', colors: ['gl', '#f0d8a8'], life: [5, 10], size: [.3, .4], alpha: .5, speed: [.1, .3], dir: 0, spread: .4, gravity: 0, drag: .2, wobble: .08, wind: 1, lit: true },
+  grit: { glyphs: 'dust', colors: ['gl', '#f0d8a8'], life: [5, 10], size: [.36, .44], alpha: .5, speed: [.1, .3], dir: 0, spread: .4, gravity: 0, drag: .2, wobble: .08, wind: 1, lit: true },
   sand: { glyphs: 'sand', colors: ['gl'], life: [.9, 1.8], size: [.32, .45], alpha: .5, speed: [.8, 1.8], dir: 0, spread: .15, gravity: 0, drag: .1, wobble: 0, wind: 1, lit: true, gustOnly: true },
   heat: { glyphs: 'heat', colors: ['gl'], life: [4, 8], size: [.4, .5], alpha: .35, speed: [.1, .25], dir: UP, spread: .3, gravity: -.01, drag: .1, wobble: .25, wind: .3, lit: true },
-  windember: { glyphs: 'ember', colors: ['#ff9a4a', 'lw'], life: [3, 6], size: [.3, .42], alpha: .7, speed: [.3, .7], dir: 0, spread: .5, gravity: -.02, drag: .1, wobble: .1, wind: .9, light: .6 },
+  windember: { glyphs: 'ember', colors: ['#ff9a4a', 'lw'], life: [3, 6], size: [.36, .44], alpha: .7, speed: [.3, .7], dir: 0, spread: .5, gravity: -.02, drag: .1, wobble: .1, wind: .9, light: .6 },
   // Sunken temple
   bubble: { glyphs: 'bubble', colors: ['ink', 'gl'], life: [4, 8], size: [.32, .46], alpha: .55, speed: [.15, .4], dir: UP, spread: .3, gravity: -.03, drag: .1, wobble: .2, wind: .15, lit: true },
-  plankton: { glyphs: 'plank', colors: ['lw'], life: [6, 12], size: [.3, .4], alpha: .65, speed: [.03, .12], dir: 0, spread: Math.PI, gravity: 0, drag: .3, wobble: .2, wind: .15, light: .5, blink: { rate: .25, duty: .65 } },
-  silt: { glyphs: 'silt', colors: ['gl'], life: [6, 12], size: [.3, .36], alpha: .4, speed: [.05, .12], dir: DOWN, spread: .4, gravity: .01, drag: .3, wobble: .1, wind: .2, lit: true },
+  plankton: { glyphs: 'plank', colors: ['lw'], life: [6, 12], size: [.36, .44], alpha: .65, speed: [.03, .12], dir: 0, spread: Math.PI, gravity: 0, drag: .3, wobble: .2, wind: .15, light: .5, blink: { rate: .25, duty: .65 } },
+  silt: { glyphs: 'silt', colors: ['gl'], life: [6, 12], size: [.36, .44], alpha: .4, speed: [.05, .12], dir: DOWN, spread: .4, gravity: .01, drag: .3, wobble: .1, wind: .2, lit: true },
   current: { glyphs: 'current', colors: ['gl'], life: [5, 9], size: [.4, .5], alpha: .4, speed: [.1, .25], dir: 0, spread: .3, gravity: 0, drag: .2, wobble: .2, wind: .8, lit: true },
   // bursts (arrows, circles, move dots; piece 3's effects add theirs here)
-  spark: { glyphs: 'spark', colors: ['lw'], life: [.25, .6], size: [.3, .4], alpha: .7, speed: [.6, 1.5], dir: UP, spread: Math.PI * .9, gravity: 1.6, drag: .6, wobble: 0 },
-  mote: { glyphs: 'mote', colors: ['lw'], life: [.7, 1.5], size: [.3, .36], alpha: .7, speed: [.05, .25], dir: UP, spread: 1, gravity: -.1, drag: .4, wobble: .06 },
+  spark: { glyphs: 'spark', colors: ['lw'], life: [.25, .6], size: [.36, .44], alpha: .7, speed: [.6, 1.5], dir: UP, spread: Math.PI * .9, gravity: 1.6, drag: .6, wobble: 0 },
+  mote: { glyphs: 'mote', colors: ['lw'], life: [.7, 1.5], size: [.36, .44], alpha: .7, speed: [.05, .25], dir: UP, spread: 1, gravity: -.1, drag: .4, wobble: .06 },
 } as const satisfies Record<string, ParticleKind>;
 export type KindId = keyof typeof KINDS;
 
