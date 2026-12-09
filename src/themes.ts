@@ -29,9 +29,16 @@ export const THEME_VARS = {
 
 const FILES = 'abcdefgh';
 
-/** A sparse, fixed scatter of ground glyphs per square, seeded by square name so it never shimmers between renders. */
-export function buildGround(t: Theme): Partial<Record<Square, string>> {
-  const gx: Partial<Record<Square, string>> = {};
+/* The glyph density ramp: how ground glyphs show darkness (see docs/look-and-feel.md). Tier 0 is a lit square, just the mood's
+   own sparse marks; each darker tier adds more marks in heavier characters, and tier 4 is a square in a piece's shadow. */
+export const RAMP = [{ n: 0, ch: '' }, { n: 1, ch: ",:" }, { n: 3, ch: ":;" }, { n: 5, ch: ";*" }, { n: 7, ch: '#%@' }] as const;
+export const TIERS = RAMP.length;
+
+/** A fixed scatter of ground glyphs per square, one string per ramp tier, seeded by square name so it never shimmers between
+    renders. Each tier keeps the marks of the lighter ones in place and fills more cells, so darkening reads as the ground
+    filling in, not as the pattern jumping. */
+export function buildGround(t: Theme): Partial<Record<Square, string[]>> {
+  const gx: Partial<Record<Square, string[]>> = {};
   for (let c = 0; c < 8; c++) for (let r = 1; r <= 8; r++) {
     const s = (FILES[c]! + r) as Square;
     let h = 2166136261;
@@ -39,7 +46,13 @@ export function buildGround(t: Theme): Partial<Record<Square, string>> {
     const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296;
     const cells: string[] = Array(12).fill(' '), n = 1 + Math.floor(rnd() * 3);
     for (let i = 0; i < n; i++) cells[Math.floor(rnd() * 12)] = t.gx[Math.floor(rnd() * t.gx.length)]!;
-    gx[s] = [0, 4, 8].map(i => cells.slice(i, i + 4).join('')).join('\n');
+    // the empty cells in a fixed random order, and a fixed pick per cell, so tier k is tier k-1 plus a few more marks
+    const free = cells.flatMap((x, i) => x === ' ' ? [i] : []).map(i => ({ i, k: rnd(), pick: rnd() })).sort((a, b) => a.k - b.k);
+    gx[s] = RAMP.map(tier => {
+      const out = cells.slice();
+      free.slice(0, tier.n).forEach(f => { if (tier.ch) out[f.i] = tier.ch[Math.floor(f.pick * tier.ch.length)]!; });
+      return [0, 4, 8].map(i => out.slice(i, i + 4).join('')).join('\n');
+    });
   }
   return gx;
 }

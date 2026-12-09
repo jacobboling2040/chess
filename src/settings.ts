@@ -25,7 +25,7 @@ export const SETTINGS = [
   { sec: 'board', k: 'plates', t: 'Player name plates', d: true },
   { sec: 'board', k: 'caps', t: 'Captured pieces and score', d: true },
   /* the WebGL effects layer (fx.ts): it replaces the CSS piece lights and glow when it runs, and they come back if it can't */
-  { sec: 'light', k: 'lighting', t: 'Stepped lighting', d: true, s: { k: 'darkAmt', t: 'Darkness', min: 0, max: 85, d: 45, u: '%' } },
+  { sec: 'light', k: 'lighting', t: 'Stepped lighting', d: true, s: { k: 'darkAmt', t: 'Darkness', min: 0, max: 85, d: 35, u: '%' } },
   { sec: 'light', k: 'block', t: 'Pieces cast shadows', d: true },
   { sec: 'light', k: 'flicker', t: 'Flickering lights', d: true, s: { k: 'flickAmt', t: 'Flicker', min: 10, max: 100, d: 40, u: '%' } },
   { sec: 'light', k: 'bloom', t: 'Bloom', d: true },
@@ -38,6 +38,9 @@ export const SETTINGS = [
   { sec: 'light', k: 'shadow', t: 'Board shadow', d: true },
   { sec: 'light', k: 'grain', t: 'Film grain', d: true, s: { k: 'grainAmt', t: 'Amount', min: 1, max: 30, d: 7, u: '%' } },
   { sec: 'light', k: 'vig', t: 'Vignette', d: true, s: { k: 'vigAmt', t: 'Darkness', min: 5, max: 100, d: 55, u: '%' } },
+  /* the motion level (docs/look-and-feel.md): on is Lively (more flicker, embers, glyph shimmer and parallax), off is Gentle */
+  { sec: 'motion', k: 'lively', t: 'Lively motion (off: gentle)', d: true },
+  { sec: 'motion', k: 'breathe', t: 'Pieces breathe', d: true },
   { sec: 'motion', k: 'tilt', t: 'Board leans toward the pointer', d: true, s: { k: 'tiltAmt', t: 'Lean', min: 20, max: 300, d: 100, u: '%' } },
   { sec: 'motion', k: 'slide', t: 'Animate moves', d: true, s: { k: 'speed', t: 'Speed', min: 40, max: 250, d: 100, u: '%' } },
   { sec: 'motion', k: 'capfx', t: 'Capture effect', d: true },
@@ -71,9 +74,9 @@ export const isAmt = (k: unknown): k is AmtKey => AMT_KEYS.includes(k as AmtKey)
 export type PresetName = 'full' | 'lite' | 'minimal';
 export const PRESETS: Record<PresetName, Partial<Record<FlagKey, boolean>>> = {
   full: {},
-  lite: { glow: false, tilt: false, grain: false, halo: false, flicker: false, bloom: false, hiq: false },
+  lite: { glow: false, tilt: false, grain: false, halo: false, flicker: false, bloom: false, hiq: false, lively: false },
   // Minimal must never load the effects layer: lighting and embers are the switches that start it
-  minimal: { glow: false, tilt: false, grain: false, halo: false, lighting: false, flicker: false, bloom: false, embers: false, hiq: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false, planfx: false },
+  minimal: { glow: false, tilt: false, grain: false, halo: false, lively: false, breathe: false, lighting: false, flicker: false, bloom: false, embers: false, hiq: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false, planfx: false },
 };
 export const isPreset = (p: unknown): p is PresetName => p === 'full' || p === 'lite' || p === 'minimal';
 

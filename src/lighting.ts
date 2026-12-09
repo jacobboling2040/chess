@@ -21,6 +21,9 @@ export interface Source {
   reach: number;
   /** flicker: cycles per second, depth (0..1 of the light) and phase (0..1); fixed per piece so it doesn't jump between renders */
   rate: number; depth: number; phase: number;
+  /** the brightest light from each side falling on this piece from other pieces (its own doesn't count): the piece takes on
+      that colour, so a piece standing in the other side's light visibly picks it up */
+  litW: Level; litB: Level;
 }
 export interface SquareLight {
   /** the brightest band reaching this square */
@@ -29,6 +32,9 @@ export interface SquareLight {
   w: Level; b: Level;
   /** index into sources of the light that gives this square its level (-1 if none); its flicker drives the square */
   src: number;
+  /** how many bands blocking took away: the level the square would have with no pieces in the way, minus the level it has.
+      A square still lit by a weaker light is in partial shadow, so shadows show all over a crowded board, not only in the dark. */
+  shade: number;
   /** within reach of a light but every such light is blocked by a piece in between */
   shadow: boolean;
 }
@@ -56,8 +62,10 @@ function hash(s: string) {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
-/** Light level a source gives at king distance d: one band per step, so reach 3 gives bright, bright, dim, faint, dark. */
-const band = (reach: number, d: number): Level => Math.max(0, Math.min(BRIGHT, reach + 1 - d)) as Level;
+/** Light level a source gives at king distance d: bright only on its own square, then one band down per step until it runs
+    out, so reach 3 gives bright, dim, dim, faint, dark. Keeping bright to the piece's own square leaves room for the bands
+    (and the ground glyph ramp) to show on a crowded board. */
+const band = (reach: number, d: number): Level => (d === 0 ? BRIGHT : Math.max(0, Math.min(DIM, reach + 1 - d))) as Level;
 
 /** Is the straight line between two squares clear of pieces (the end squares don't count)?
     Walks the cells the line passes through, the way a roguelike traces line of sight. */
@@ -82,20 +90,24 @@ export function lightBoard(at: PieceAt, o: LightOpts): LightMap {
     const h = hash(sq + p.color + p.type);
     // a slow, shallow waver rather than a strobe: pawns a little quicker (small candles), the king and queen slower and deeper (torches)
     const big = p.type === 'k' || p.type === 'q';
-    sources.push({ sq, color: p.color, type: p.type, reach, rate: (big ? .3 : p.type === 'p' ? .55 : .4) + h * .25, depth: big ? .2 : .12, phase: hash(h + sq) });
+    sources.push({ sq, color: p.color, type: p.type, reach, rate: (big ? .3 : p.type === 'p' ? .55 : .4) + h * .25, depth: big ? .2 : .12, phase: hash(h + sq), litW: DARK, litB: DARK });
   }
   const squares = {} as Record<Square, SquareLight>;
   for (let f = 0; f < 8; f++) for (let r = 0; r < 8; r++) {
-    const s: SquareLight = { level: DARK, w: DARK, b: DARK, src: -1, shadow: false };
-    let blocked = false;
+    const s: SquareLight = { level: DARK, w: DARK, b: DARK, src: -1, shade: 0, shadow: false };
+    const here = at(sqAt(f, r)), me = here ? sources.find(L => L.sq === sqAt(f, r)) : undefined;
+    let open: number = DARK;   // the level this square would have if nothing blocked the light
     sources.forEach((L, i) => {
       const lf = fileOf(L.sq), lr = rankOf(L.sq), lv = band(L.reach, Math.max(Math.abs(f - lf), Math.abs(r - lr)));
       if (!lv) return;
-      if (o.block && !clear(at, lf, lr, f, r)) { blocked = true; return; }
+      open = Math.max(open, lv);
+      if (o.block && !clear(at, lf, lr, f, r)) return;
       if (L.color === 'w') s.w = Math.max(s.w, lv) as Level; else s.b = Math.max(s.b, lv) as Level;
       if (lv > s.level) { s.level = lv; s.src = i; }
+      if (me && L !== me) { if (L.color === 'w') me.litW = Math.max(me.litW, lv) as Level; else me.litB = Math.max(me.litB, lv) as Level; }
     });
-    s.shadow = blocked && s.level === DARK;
+    // a piece's own square is always bright from its own light, so shade only counts on empty squares
+    s.shade = here ? 0 : open - s.level; s.shadow = s.shade > 0 && s.level === DARK;
     squares[sqAt(f, r)] = s;
   }
   return { sources, squares };

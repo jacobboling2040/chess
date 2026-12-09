@@ -34,6 +34,8 @@ export interface FxOpts {
   embers: number;
   /** full particle budget and resolution (off: Lite) */
   hiq: boolean;
+  /** the motion level: Lively, or Gentle (half the flicker and embers) */
+  lively: boolean;
 }
 /** A kind of particle: how it's born, moves and fades. Effects 2 (mood particles) and 3 (move and capture effects) add their own. */
 export interface ParticleKind {
@@ -70,7 +72,12 @@ const AMBIENT = { full: 90, lite: 30 } as const;
 
 /* adaptive quality steps: particle share, bloom allowed, full resolution allowed */
 const STEPS = [{ p: 1, bloom: true, res: true }, { p: .5, bloom: true, res: true }, { p: .25, bloom: false, res: false }, { p: 0, bloom: false, res: false }];
-const SLOW_MS = 1000 / 45, SAMPLE = 90;
+const SLOW_MS = 1000 / 45, SAMPLE = 60;
+/* flicker and drifting embers are slow: 30 frames a second is plenty, and it halves the cost on phones (and quarters it on
+   120 Hz screens). A light easing after a move still draws every frame. */
+const AMBIENT_MS = 1000 / 30;
+/** the tint of squares in shade: a cold blue, so the side away from a light reads as shade, not just as dark */
+const COLD = 0x6f8fd0;
 
 const hex = (c: string) => parseInt(c.slice(1), 16) || 0;
 const mix = (a: number, b: number, t: number) => {
@@ -90,7 +97,7 @@ function softTexture(px: number, core: number) {
 
 /** Start the layer in host (a box over the board's squares). null if WebGL can't start: the caller keeps the CSS lights. */
 export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void): Promise<FxLayer | null> {
-  const dpr = () => Math.min(window.devicePixelRatio || 1, 2);   // past 2 the extra pixels cost more than they show
+  const dpr = () => Math.min(window.devicePixelRatio || 1, 1.5);   // blocky light and soft glows gain little past 1.5x, and phones pay for every pixel
   const r = new WebGLRenderer();
   try {
     await r.init({ width: host.clientWidth || 1, height: host.clientHeight || 1, resolution: dpr(), autoDensity: false, backgroundAlpha: 0, antialias: false, powerPreference: 'low-power',
@@ -112,9 +119,9 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     return { d, l, dark: 0, light: 0, col: 0, tDark: 0, tLight: 0, tCol: 0, src: -1, lvl: 0 };
   });
 
-  let size = 0, o: FxOpts = { lighting: true, dark: .45, bright: 1, flicker: .4, bloom: true, embers: 1, hiq: true };
+  let size = 0, o: FxOpts = { lighting: true, dark: .35, bright: 1, flicker: .4, bloom: true, embers: 1, hiq: true, lively: true };
   let sc: FxScene | null = null, lw = 0xffffff, lb = 0xffffff, tau = .09;
-  let q = 0, frames = 0, slowSum = 0, raf = 0, last = 0, lost = false, dead = false, t0 = performance.now();
+  let q = 0, frames = 0, slowSum = 0, raf = 0, last = 0, tick = 0, urgent = true, lost = false, dead = false, t0 = performance.now();
   /* source glows; a glow that's travelling with its piece eases from (fx, fy) to its square */
   let glows: { s: Sprite; L: Source; x: number; y: number; fx: number; fy: number; t: number; ms: number }[] = [];
   type P = { p: Particle; k: ParticleKind; vx: number; vy: number; age: number; life: number; a: number; w: number; ambient: boolean };
@@ -151,9 +158,11 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     for (const [sq, L] of Object.entries(sc.map.squares) as [Square, LightMap['squares'][Square]][]) {
       const p = at(sq), c = cells[p.r * 8 + p.c]!;
       c.lvl = L.level; c.src = L.src;
-      c.tDark = o.lighting ? o.dark * (L.shadow ? 1 : [1, .62, .3, 0][L.level]!) : 0;
-      c.tLight = o.lighting ? o.bright * [0, .05, .1, .16][L.level]! : 0;
-      c.tCol = L.w && L.b ? mix(lw, lb, L.b / (L.w + L.b)) : L.b ? lb : lw;
+      // shade (light a piece blocks) darkens only mildly: the glyph ramp shows it (docs/look-and-feel.md), plus a cool tint
+      c.tDark = o.lighting ? Math.min(.9, o.dark * ([1, .62, .3, 0][L.level]! + L.shade * .08)) : 0;
+      const warm = L.w && L.b ? mix(lw, lb, L.b / (L.w + L.b)) : L.b ? lb : lw;
+      c.tLight = o.lighting ? o.bright * ([0, .05, .1, .16][L.level]! + (L.shade ? .05 + L.shade * .025 : 0)) : 0;
+      c.tCol = L.shade ? mix(warm, COLD, Math.min(1, .55 + L.shade * .15)) : warm;
     }
   }
 
@@ -207,10 +216,12 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
   /* ---------- the loop ---------- */
   function frame(now: number) {
     raf = 0;
-    if (dead || lost || document.hidden || !size) return;
+    if (dead || lost || document.hidden || !size) { tick = 0; return; }
+    // watch the browser's frame times (skipped frames included) while animating; ignore single long hitches (GC, a tab switch)
+    const gap = tick ? now - tick : 0; tick = now;
+    if (gap > 0 && gap < 100) { slowSum += gap; if (++frames >= SAMPLE) { if (slowSum / frames > SLOW_MS && q < STEPS.length - 1) degrade(); frames = 0; slowSum = 0; } }
+    if (!urgent && last && now - last < AMBIENT_MS - 2) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min((now - (last || now)) / 1000, .1), t = (now - t0) / 1000; last = now;
-    // watch frame times while animating; ignore single long hitches (GC, a tab switch)
-    if (dt > 0 && dt < .1) { slowSum += dt * 1000; if (++frames >= SAMPLE) { if (slowSum / frames > SLOW_MS && q < STEPS.length - 1) degrade(); frames = 0; slowSum = 0; } }
     const k = 1 - Math.exp(-dt / tau);
     let moving = false;
     for (const c of cells) {
@@ -231,10 +242,11 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     }
     stepParticles(dt, t);
     r.render(stage);
+    urgent = moving;
     if (o.flicker || live.length || (o.embers && ambientWant()) || moving) raf = requestAnimationFrame(frame);
-    else last = 0;
+    else { last = 0; tick = 0; }
   }
-  function kick() { if (!raf && !dead && !lost) raf = requestAnimationFrame(frame); }
+  function kick() { urgent = true; if (!raf && !dead && !lost) raf = requestAnimationFrame(frame); }
   function degrade() {
     q++; host.dataset.q = String(q);
     while (live.length > cap()) parts.removeParticle(live.pop()!.p);
@@ -259,7 +271,8 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       kick();
     },
     opts(n) {
-      const resChanged = n.hiq !== o.hiq; o = n;
+      // Gentle: half the flicker and half the embers of Lively
+      const resChanged = n.hiq !== o.hiq; o = n.lively ? n : { ...n, flicker: n.flicker / 2, embers: n.embers / 2 };
       if (resChanged) layout();
       while (live.length > cap()) parts.removeParticle(live.pop()!.p);
       targets(); kick();

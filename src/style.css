@@ -56,7 +56,9 @@ body.menu-open:not(.no-push) .stage{translate:calc(-1 * max(0px, min(420px, 92vw
 .sq.mv::after{content:"";position:absolute;z-index:3;width:14%;height:14%;background:var(--lw);box-shadow:0 0 calc(var(--s)/45) var(--lw);opacity:.85}
 .sq.cap::after{content:"";position:absolute;z-index:3;inset:6%;border:calc(var(--s)/180 + 1px) solid color-mix(in srgb,var(--lw) 80%,transparent);box-shadow:0 0 calc(var(--s)/60) color-mix(in srgb,var(--lw) 60%,transparent),inset 0 0 calc(var(--s)/60) color-mix(in srgb,var(--lw) 40%,transparent)}
 .pc{font-size:calc(var(--s)/9.6 * var(--pscale,1) * var(--pck,1));line-height:1;position:relative;z-index:2;font-family:var(--pcfont,var(--sym));font-variant-emoji:text;pointer-events:none}
-#board .pc{translate:calc(var(--px) * 3.5px * var(--tk)) calc(var(--py) * 3.5px * var(--tk));transition:translate .7s cubic-bezier(.2,.7,.3,1)}
+/* pieces drift more than the floor when the board leans, so they read as a layer above the ground: more when Lively */
+#board{--pk:7px}.no-lively #board{--pk:5px}
+#board .pc{translate:calc(var(--px) * var(--pk) * var(--tk)) calc(var(--py) * var(--pk) * var(--tk));transition:translate .7s cubic-bezier(.2,.7,.3,1)}
 .pc.w{color:var(--pw);text-shadow:0 0 1px #000,0 0 2px #000,0 3px 0 rgba(0,0,0,.6),0 0 14px color-mix(in srgb,var(--lw) 65%,transparent)}
 .pc.b{color:var(--pb);text-shadow:0 0 1px #000,0 0 2px #000,0 3px 0 rgba(0,0,0,.6),0 0 14px color-mix(in srgb,var(--lb) 65%,transparent)}
 .drag{position:fixed;pointer-events:none;z-index:50;transform:translate(-50%,-50%) scale(1.12)}
@@ -68,6 +70,17 @@ body.menu-open:not(.no-push) .stage{translate:calc(-1 * max(0px, min(420px, 92vw
 .fxl{position:absolute;inset:0;z-index:1;pointer-events:none}
 .sq::before,.co{z-index:1}
 .fx-lit .glow{display:none}
+/* lit pieces (docs/look-and-feel.md): a piece takes on the colour of the other pieces' light it stands in (--tc, by --ta),
+   and is a touch dimmer with none on it (--td). Board.tsx sets them per piece; tinted image sets follow through --pcol. */
+.fx-lit #board .pc.w{--pcol:color-mix(in srgb,color-mix(in srgb,var(--pw),var(--tc,var(--pw)) var(--ta,0%)),#000 var(--td,0%))}
+.fx-lit #board .pc.b{--pcol:color-mix(in srgb,color-mix(in srgb,var(--pb),var(--tc,var(--pb)) var(--ta,0%)),#000 var(--td,0%))}
+.fx-lit:not(.ps-image) #board .pc{color:var(--pcol)}
+.fx-lit #board .pc{transition:translate .7s cubic-bezier(.2,.7,.3,1),color .5s}
+/* the glyph ramp: darker squares show denser ground glyphs (themes.RAMP); squares in a piece's shade turn cold.
+   Each darker tier also shows its glyphs more strongly, since the canvas above dims them, so the filling-in stays visible. */
+.fx-lit #board .gx[data-t="1"]{opacity:calc(var(--gxo,.3) * 1.3)}.fx-lit #board .gx[data-t="2"]{opacity:calc(var(--gxo,.3) * 1.7)}
+.fx-lit #board .gx[data-t="3"]{opacity:calc(var(--gxo,.3) * 2.1)}.fx-lit #board .gx[data-t="4"]{opacity:calc(var(--gxo,.3) * 2.5)}
+.fx-lit #board .gx.cold{color:color-mix(in srgb,var(--gl),#7f9fe0 70%)}
 .fx-bloom #board .pc.w,.fx-bloom #board .pc.b{text-shadow:0 0 1px #000,0 0 2px #000,0 3px 0 rgba(0,0,0,.6)}
 .ps-image.fx-bloom #board .pc{filter:drop-shadow(0 0 1px rgba(0,0,0,.9)) drop-shadow(0 .05em 0 rgba(0,0,0,.55))}
 /* image piece sets (packs.ts writes a --img rule per piece): the glyph stays in the DOM but is hidden; the picture is a ::before.
@@ -419,6 +432,13 @@ body.no-ambient{background:var(--bg)}
 body.no-grain::before{display:none}
 body.no-vig::after{display:none}
 .no-tilt .tilt{transform:none;transition:none}
+/* every piece breathes gently, each out of step with its neighbours */
+@keyframes pcbreathe{50%{scale:1.035}}
+#board .pc:not(.ghost){animation:pcbreathe 4.4s ease-in-out infinite}
+#board .sq:nth-child(2n) .pc{animation-delay:-1.1s}#board .sq:nth-child(3n) .pc{animation-delay:-2.3s;animation-duration:5.1s}
+#board .sq:nth-child(5n) .pc{animation-delay:-3.4s;animation-duration:3.9s}#board .sq:nth-child(7n) .pc{animation-delay:-.6s}
+.no-breathe #board .pc{animation:none}
+@media(prefers-reduced-motion:reduce){#board .pc{animation:none}}
 .no-tilt #board .pc,.no-tilt .gx,.no-tilt .glow{translate:none;transition:none}
 .no-pulse .sq.chk::before,.no-pulse .sq.hintsq::before{animation:none}
 .no-uianim [data-slot],.no-uianim .stage,.no-uianim .searching{transition:none!important;animation:none!important}

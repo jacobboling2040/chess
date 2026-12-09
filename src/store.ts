@@ -6,7 +6,7 @@ import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'che
 import type { CommandData } from '@ui-sdk/react/command';
 import { startEngine } from './engine';
 import { LEVELS, level, levelLabel } from './levels';
-import { THEMES, THEME_VARS, buildGround } from './themes';
+import { THEMES, THEME_VARS, TIERS, buildGround } from './themes';
 import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, defaultFlag, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
 import * as packs from './packs';
@@ -14,7 +14,7 @@ import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type A
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
 import type { Db, DocHandle, Snap } from './online-db';
 import type { FxLayer, FxScene } from './fx';
-import { lightBoard, type PieceAt } from './lighting';
+import { BRIGHT, lightBoard, type LightMap, type PieceAt } from './lighting';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
 type MoveInput = string | { from: string; to: string; promotion?: string };
@@ -73,7 +73,7 @@ export const S = {
   evalCp: 0, pendingPromo: null as { from: Square; to: Square; animate: boolean } | null, hintMove: null as string | null,
   mode: 'ai' as Mode, autoFlip: true, viewPly: null as number | null, theme: 0, lvl: 4,
   cfg: defaultCfg() as Cfg,
-  GX: {} as Partial<Record<Square, string>>,
+  GX: {} as Partial<Record<Square, string[]>>,
   searching: null as 'move' | 'hint' | null, pending: null as 'move' | 'hint' | null, stale: false,
   engName: '', engNote: '', think: '', hintTxt: '', err: '', overText: '', slowLoad: false,
   dragFrom: null as Square | null,
@@ -890,10 +890,42 @@ function shownAt(): PieceAt {
   if (S.premoves.length) { const m = prePieces(); return s => m.get(s); }
   return s => S.game.get(s);
 }
+/** Is the layer drawing the lighting right now? The board then shows the glyph ramp and lit pieces too. */
+export const fxLit = () => !!fx && !fxLost && mo('lighting');
+let litWas = false;
 function fxClasses() {
-  const on = !!fx && !fxLost;
-  document.body.classList.toggle('fx-lit', on && mo('lighting'));
-  document.body.classList.toggle('fx-bloom', on && mo('lighting') && mo('bloom'));
+  const on = fxLit();
+  document.body.classList.toggle('fx-lit', on);
+  document.body.classList.toggle('fx-bloom', on && mo('bloom'));
+  // the board's glyphs and piece colours depend on it, so re-render when it changes (after this emit, if inside one)
+  if (on !== litWas) { litWas = on; queueMicrotask(emit); }
+}
+/* the light colours: each side's light leans toward the mood's light (its accent), keeping only a tint of its own colour */
+const hexMix = (a: string, b: string, t: number) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.substr(i, 2), 16) * (1 - t) + parseInt(b.substr(i, 2), 16) * t).toString(16).padStart(2, '0')).join('');
+export const lightCol = (c: Color) => hexMix(colOf('acc'), colOf(c === 'w' ? 'lw' : 'lb'), .4);
+/* the light map for the board as shown, shared by the canvas and the board (glyph ramp, lit pieces); recomputed only when it changes */
+let lightKey = '', lightMap: LightMap | null = null;
+export function lightNow(): LightMap {
+  const c = S.cfg, reach = Math.max(1, Math.min(4, Math.round(c.glowSize / 100))), at = shownAt();
+  let key = (S.sel ?? '') + reach + c.block;
+  for (let i = 0; i < 64; i++) { const p = at((FILES[i % 8]! + (1 + (i >> 3))) as Square); key += p ? p.color + p.type : '.'; }
+  if (key !== lightKey || !lightMap) { lightKey = key; lightMap = lightBoard(at, { reach, block: c.block, sel: S.sel }); }
+  return lightMap;
+}
+/** Which ramp tier of ground glyphs a square shows (themes.RAMP), and whether it's in cold shade. lm: lightNow(), or null when
+    the layer isn't drawing (tier 0, the plain look). */
+export function groundTier(lm: LightMap | null, sq: Square): { tier: number; cold: boolean } {
+  if (!lm) return { tier: 0, cold: false };
+  const L = lm.squares[sq];
+  return L.shadow ? { tier: TIERS - 1, cold: true } : { tier: Math.min(TIERS - 2, 3 - L.level + L.shade), cold: L.shade > 0 };
+}
+/** How the light falling on a piece colours it: a piece standing in the other side's light picks up that colour noticeably
+    (up to 45%); its own side's light only keeps it bright. A piece with no other light on it is a touch dimmer. */
+export function pieceLight(lm: LightMap | null, sq: Square): { col: string; amt: number; dim: number } | null {
+  const L = lm?.sources.find(x => x.sq === sq);
+  if (!L) return null;
+  const foe = L.color === 'w' ? L.litB : L.litW, own = L.color === 'w' ? L.litW : L.litB, most = Math.max(foe, own);
+  return { col: lightCol(L.color === 'w' ? 'b' : 'w'), amt: Math.round(foe / BRIGHT * 45), dim: Math.round((BRIGHT - most) / BRIGHT * 14) };
 }
 function syncFx() {
   fxQueued = false;
@@ -912,21 +944,32 @@ function syncFx() {
     }, e => { fxLoading = false; fxDead = true; console.warn('Effects layer failed to load:', e); });
     return;
   }
-  const c = S.cfg, reach = Math.max(1, Math.min(4, Math.round(c.glowSize / 100)));
+  const c = S.cfg;
   fx.opts({ lighting: mo('lighting'), dark: c.darkAmt / 100, bright: c.glowAmt / 100, flicker: mo('flicker') ? c.flickAmt / 100 : 0,
-    bloom: mo('bloom'), embers: mo('embers') ? c.emberAmt / 100 : 0, hiq: c.hiq });
-  const at = shownAt();
-  let key = S.flipped + (S.sel ?? '') + reach + c.block + colOf('lw') + colOf('lb');
-  for (let i = 0; i < 64; i++) { const p = at((FILES[i % 8]! + (1 + (i >> 3))) as Square); key += p ? p.color + p.type : '.'; }
+    bloom: mo('bloom'), embers: mo('embers') ? c.emberAmt / 100 : 0, hiq: c.hiq, lively: mo('lively') });
+  const map = lightNow(), lw = lightCol('w'), lb = lightCol('b'), key = lightKey + S.flipped + lw + lb;
   if (key !== fxKey) {
     fxKey = key;
-    const scene: FxScene = { map: lightBoard(at, { reach, block: c.block, sel: S.sel }), flipped: S.flipped, lw: colOf('lw'), lb: colOf('lb'), snap: fxFlip !== S.flipped };
+    const scene: FxScene = { map, flipped: S.flipped, lw, lb, snap: fxFlip !== S.flipped };
     if (fxMove) { scene.moves = fxMove.moves; scene.ms = fxMove.ms; }
     fx.scene(scene); fxFlip = S.flipped;
   }
   fxMove = null;
   fxClasses();
 }
+/* now and then a ground glyph catches the light and brightens for a moment: rarely when Gentle, more often when Lively */
+function shimmer() {
+  const wait = mo('lively') ? 700 : 2200;
+  setTimeout(shimmer, wait + Math.random() * wait);
+  if (document.hidden || !fxLit() || !mo('gx')) return;
+  const gs = dom.board?.querySelectorAll<HTMLElement>('.gx');
+  const g = gs?.[Math.floor(Math.random() * gs.length)];
+  if (!g) return;
+  // opacity, not a filter: the compositor can run it without repainting the glyphs
+  const op = Number(getComputedStyle(g).opacity);
+  g.animate([{ opacity: op }, { opacity: Math.min(1, op * 2.6) }, { opacity: op }], { duration: 1400, easing: 'ease-in-out' });
+}
+if (!reduceMotion) setTimeout(shimmer, 2000);
 /* after the current render: render() animates the move right after emit(), and the layer wants to know about that move */
 listeners.add(() => { if (!fxQueued) { fxQueued = true; queueMicrotask(syncFx); } });
 /** The board mounted (or unmounted) the box the layer draws in. */
