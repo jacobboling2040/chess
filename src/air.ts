@@ -75,7 +75,10 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
   function spawn(id: KindId, x: number, y: number, ambient: boolean, col?: string) {
     if (particles.length >= cap()) return;
     const k: ParticleKind = KINDS[id], chars = GLYPHS[k.glyphs] ?? '·';
-    const ch = ALL_GLYPHS.indexOf(chars[Math.floor(rand() * chars.length)]!), dir = k.dir + rnd(-k.spread, k.spread), v = rnd(k.speed[0], k.speed[1]);
+    // a radial kind is born on a ring around the point and heads outward (capture debris clears the piece standing there)
+    const ring = k.radial ? rnd(0, Math.PI * 2) : 0;
+    if (k.radial) { x += Math.cos(ring) * k.radial; y += Math.sin(ring) * k.radial; }
+    const ch = ALL_GLYPHS.indexOf(chars[Math.floor(rand() * chars.length)]!), dir = (k.radial ? ring : k.dir) + rnd(-k.spread, k.spread), v = rnd(k.speed[0], k.speed[1]);
     const p: AirParticle = { kind: id, ch: Math.max(0, ch), x, y, vx: Math.cos(dir) * v, vy: Math.sin(dir) * v, age: 0, life: rnd(k.life[0], k.life[1]),
       size: rnd(k.size[0], k.size[1]), a: k.alpha, col: col ?? k.colors[Math.floor(rand() * k.colors.length)]!, w: rnd(0, 6.28), ph: rand() };
     if (!ambient) own.add(p);
