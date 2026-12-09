@@ -34,6 +34,7 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `.github/workflows/deploy.yml` | Builds the site and deploys it to GitHub Pages on every push to `main` |
 | `.github/workflows/ci.yml` | Typechecks and builds every pull request (the required `typecheck-build` check) |
 | `.github/rulesets/main.json` | The branch ruleset protecting `main` |
+| `docs/look-and-feel.md` | How the board should look and feel: pieces, light, shadow, motion and what effects must never do |
 | `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` | How to contribute, how to report security problems, and notes for coding agents |
 
 Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [firebase](https://www.npmjs.com/package/firebase) (online play), [React](https://react.dev), [@ui-sdk/react](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).

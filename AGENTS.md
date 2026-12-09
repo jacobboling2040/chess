@@ -19,6 +19,7 @@ The README's **Files** table maps every source file. The main ones:
 
 - `src/store.ts` holds all game, engine, review, settings and online state as one mutable store. Components subscribe through `useSyncExternalStore` and re-render on `emit()`. Put new state here, not in component `useState`, unless it's purely local UI (hover, open/closed).
 - `src/online-db.ts` is the only file that imports Firebase. It's code-split; don't import it statically from anything else.
+- `docs/look-and-feel.md` is the agreed visual direction. Read it before changing any effect, light, particle or animation.
 - `src/settings.ts` defines every look-and-feel switch. New visual effects get a setting, respect the Full / Lite / Minimal presets, and go through `mo()` so reduced motion turns them off.
 - `firestore.rules` is security-critical. Never loosen it to make a feature work without saying so explicitly in the PR.
 
