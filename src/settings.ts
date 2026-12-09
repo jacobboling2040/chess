@@ -30,6 +30,10 @@ export const SETTINGS = [
   { sec: 'light', k: 'flicker', t: 'Flickering lights', d: true, s: { k: 'flickAmt', t: 'Flicker', min: 10, max: 100, d: 40, u: '%' } },
   { sec: 'light', k: 'bloom', t: 'Bloom', d: true },
   { sec: 'light', k: 'embers', t: 'Drifting embers', d: true, s: { k: 'emberAmt', t: 'Amount', min: 10, max: 100, d: 100, u: '%' } },
+  /* shader-pack effects: a low fog, sparkles on lit squares, and a tone curve over the board */
+  { sec: 'light', k: 'haze', t: 'Drifting fog over the board', d: true, s: { k: 'hazeAmt', t: 'Thickness', min: 10, max: 100, d: 50, u: '%' } },
+  { sec: 'light', k: 'glints', t: 'Glints on lit squares', d: true },
+  { sec: 'light', k: 'grade', t: 'Colour grading', d: true, s: { k: 'gradeAmt', t: 'Strength', min: 10, max: 100, d: 60, u: '%' } },
   { sec: 'light', k: 'hiq', t: 'High-quality effects', d: true },
   { sec: 'light', k: 'glow', t: 'Piece lights', d: true, s: { k: 'glowAmt', t: 'Brightness', min: 10, max: 100, d: 100, u: '%' } },
   { sec: 'light', only: true, s: { k: 'glowSize', t: 'Light radius', min: 120, max: 420, d: 260, u: '%' } },
@@ -75,9 +79,9 @@ export const isAmt = (k: unknown): k is AmtKey => AMT_KEYS.includes(k as AmtKey)
 export type PresetName = 'full' | 'lite' | 'minimal';
 export const PRESETS: Record<PresetName, Partial<Record<FlagKey, boolean>>> = {
   full: {},
-  lite: { glow: false, tilt: false, grain: false, halo: false, flicker: false, bloom: false, hiq: false, lively: false },
-  // Minimal must never load the effects layer: lighting and embers are the switches that start it
-  minimal: { glow: false, tilt: false, grain: false, halo: false, lively: false, breathe: false, lighting: false, flicker: false, bloom: false, embers: false, hiq: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false, planfx: false, tgtfx: false },
+  lite: { glow: false, tilt: false, grain: false, halo: false, flicker: false, bloom: false, hiq: false, lively: false, haze: false },
+  // Minimal must never load the effects layer: lighting, embers, haze and glints are the switches that start it
+  minimal: { glow: false, tilt: false, grain: false, halo: false, lively: false, breathe: false, lighting: false, flicker: false, bloom: false, embers: false, haze: false, glints: false, grade: false, hiq: false, gx: false, fog: false, vig: false, ambient: false, shadow: false, capfx: false, intro: false, turnfx: false, planfx: false, tgtfx: false },
 };
 export const isPreset = (p: unknown): p is PresetName => p === 'full' || p === 'lite' || p === 'minimal';
 

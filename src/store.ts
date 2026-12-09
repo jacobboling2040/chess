@@ -836,7 +836,7 @@ export function applyCfg() {
   st.setProperty('--gxo', pct(cfg.gxAmt)); st.setProperty('--fogk', cfg.fogAmt + '%');
   st.setProperty('--bscale', pct(cfg.bsize)); st.setProperty('--pscale', pct(cfg.psize));
   st.setProperty('--glowk', pct(cfg.glowAmt)); st.setProperty('--glowsz', cfg.glowSize + '%'); st.setProperty('--glowsel', Math.round(cfg.glowSize * 1.38) + '%');
-  st.setProperty('--grain', pct(cfg.grainAmt)); st.setProperty('--vig', pct(cfg.vigAmt));
+  st.setProperty('--grain', pct(cfg.grainAmt)); st.setProperty('--vig', pct(cfg.vigAmt)); st.setProperty('--gradek', pct(cfg.gradeAmt));
   st.setProperty('--tiltk', pct(cfg.tiltAmt)); st.setProperty('--cornerop', pct(cfg.cornerOp));
   if (!mo('tilt')) tiltTo(0, 0);
 }
@@ -851,7 +851,7 @@ let tiltRaf = 0, tx = 0, ty = 0;
 function tiltTo(x: number, y: number) {
   tx = Math.max(-1, Math.min(1, x)); ty = Math.max(-1, Math.min(1, y));
   if (tiltRaf) return;
-  tiltRaf = requestAnimationFrame(() => { tiltRaf = 0; dom.tilt?.style.setProperty('--px', tx.toFixed(3)); dom.tilt?.style.setProperty('--py', ty.toFixed(3)); });
+  tiltRaf = requestAnimationFrame(() => { tiltRaf = 0; dom.tilt?.style.setProperty('--px', tx.toFixed(3)); dom.tilt?.style.setProperty('--py', ty.toFixed(3)); fx?.lean(tx, ty); });
 }
 export let dragging = false;
 export const setDragging = (v: boolean) => { dragging = v; };
@@ -889,7 +889,7 @@ function hasWebGL() {
   } catch { webgl = false; }
   return webgl;
 }
-const fxWanted = () => (mo('lighting') || mo('embers')) && !fxDead && hasWebGL();
+const fxWanted = () => (mo('lighting') || mo('embers') || mo('haze') || mo('glints')) && !fxDead && hasWebGL();
 /** What the board shows right now: a position under review, the board with premoves played, or the game. */
 function shownAt(): PieceAt {
   const full = S.game.history({ verbose: true });
@@ -990,7 +990,8 @@ function syncFx() {
   }
   const c = S.cfg;
   fx.opts({ lighting: mo('lighting'), dark: c.darkAmt / 100, bright: c.glowAmt / 100, flicker: mo('flicker') ? c.flickAmt / 100 : 0,
-    bloom: mo('bloom'), embers: mo('embers') ? c.emberAmt / 100 : 0, hiq: c.hiq, lively: mo('lively') });
+    bloom: mo('bloom'), embers: mo('embers') ? c.emberAmt / 100 : 0, hiq: c.hiq, lively: mo('lively'),
+    haze: mo('haze') ? c.hazeAmt / 100 : 0, glints: mo('glints') });
   const map = lightNow(), lw = lightCol('w'), lb = lightCol('b'), key = lightKey + S.flipped + lw + lb + mo('planfx');
   if (key !== fxKey) {
     fxKey = key;

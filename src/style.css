@@ -34,6 +34,11 @@ body.menu-open:not(.no-push) .stage{translate:calc(-1 * max(0px, min(420px, 92vw
   box-shadow:calc(var(--px) * -14px) calc(22px + var(--py) * -14px) 50px rgba(0,0,0,.65),0 0 60px color-mix(in srgb,var(--lw) 7%,transparent),inset 0 1px 0 rgba(255,255,255,.06)}
 #board{width:var(--s);height:var(--s);display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);touch-action:none;user-select:none;position:relative;border-radius:2px;overflow:hidden;isolation:isolate;background:var(--dk)}
 /* fog: the board's edges fall away into darkness */
+/* colour grading, like a shader pack's tone curve: warm light from the top left, cool deep
+   shade toward the far corner. soft-light over squares and pieces alike; static, so it costs nothing per frame */
+#board::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:3;mix-blend-mode:soft-light;opacity:var(--gradek,.6);
+  background:radial-gradient(ellipse at 12% 8%,color-mix(in srgb,var(--lw) 55%,#fff6dc) 0%,transparent 62%),linear-gradient(135deg,transparent 35%,#14204a 100%)}
+.no-grade #board::before{display:none}
 #board::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at 50% 50%,transparent 50%,color-mix(in srgb,var(--bg) var(--fogk,55%),transparent) 100%)}
 .sq{position:relative;display:grid;place-items:center;cursor:pointer}
 .sq.l{background:var(--lt);transition:background .4s}.sq.d{background:var(--dk);transition:background .4s}
