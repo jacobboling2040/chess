@@ -296,7 +296,7 @@ button.wide{width:100%}
   [data-slot=tabs-indicator],[data-slot=segmented-control-indicator],[data-slot=dialog-content],[data-slot=dialog-backdrop],[data-slot=tooltip-content]{transition:none}
   .searching{animation:none}.evalbar i{transition:none}
   .sq.chk::before,.sq.hintsq::before{animation:none}
-  .tilt{transform:none;transition:none}#board .pc,.gx,.glow{translate:none;transition:none}}
+  .tilt{transform:none;transition:none}#board .pc,.gx,.glow,.tilt .plan{translate:none;transition:none}}
 
 /* ---------- corner: mode button + board buttons + menu ---------- */
 .modechip{display:inline-flex;align-items:center;gap:8px;min-height:42px;max-width:min(52vw,320px);padding:0 12px;background:color-mix(in srgb,var(--panel) 85%,transparent);font-weight:600}
@@ -466,7 +466,7 @@ body.no-vig::after{display:none}
 #board .sq:nth-child(5n) .pc{animation-delay:-3.4s;animation-duration:3.9s}#board .sq:nth-child(7n) .pc{animation-delay:-.6s}
 .no-breathe #board .pc{animation:none}
 @media(prefers-reduced-motion:reduce){#board .pc{animation:none}}
-.no-tilt #board .pc,.no-tilt .gx,.no-tilt .glow{translate:none;transition:none}
+.no-tilt #board .pc,.no-tilt .gx,.no-tilt .glow,.no-tilt .tilt .plan{translate:none;transition:none}
 .no-pulse .sq.chk::before,.no-pulse .sq.hintsq::before{animation:none}
 .no-uianim [data-slot],.no-uianim .stage,.no-uianim .searching{transition:none!important;animation:none!important}
 .no-chip .modechip{display:none}
