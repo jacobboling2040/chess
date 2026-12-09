@@ -13,7 +13,7 @@
 import 'pixi.js/particle-container';
 import { Container, Particle, ParticleContainer, Rectangle, Sprite, Texture, WebGLRenderer } from 'pixi.js';
 import type { Square } from 'chess.js';
-import { BRIGHT, FILES, flicker, type LightMap, type Source } from './lighting';
+import { BRIGHT, DIM, FILES, flicker, type LightMap, type Source } from './lighting';
 import { createAir, type AirParticle } from './air';
 import { ALL_GLYPHS, type KindId } from './particles';
 
@@ -132,8 +132,9 @@ function starTexture() {
   return t;
 }
 
-/** Start the layer in host (a box over the board's squares). null if WebGL can't start: the caller keeps the CSS lights. */
-export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void): Promise<FxLayer | null> {
+/** Start the layer in host (a box over the board's squares). null if WebGL can't start: the caller keeps the CSS lights.
+    onLift gets the squares a glowing particle is lifting by a full band, whenever that set changes (the board thins their ground glyphs). */
+export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void, onLift?: (sqs: Square[]) => void): Promise<FxLayer | null> {
   const dpr = () => Math.min(window.devicePixelRatio || 1, 1.5);   // blocky light and soft glows gain little past 1.5x, and phones pay for every pixel
   const r = new WebGLRenderer();
   try {
@@ -166,7 +167,8 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
   const cells = Array.from({ length: 64 }, () => {
     const d = new Sprite(Texture.WHITE), l = new Sprite(Texture.WHITE);
     d.tint = 0; darkL.addChild(d); lightL.addChild(l);
-    return { d, l, dark: 0, light: 0, col: 0, tDark: 0, tLight: 0, tCol: 0, src: -1, lvl: 0 };
+    // b*: the target from the light map alone; t*: that plus a glowing particle's lift; occ: a piece stands here (no lift)
+    return { d, l, dark: 0, light: 0, col: 0, tDark: 0, tLight: 0, tCol: 0, bDark: 0, bLight: 0, bCol: 0, src: -1, lvl: 0, shade: 0, occ: false, liftT: -9 };
   });
 
   let size = 0, o: FxOpts = { lighting: true, dark: .35, bright: 1, flicker: .4, bloom: true, air: 1, mood: 'forest', airlight: true, hiq: true, lively: true, haze: 0, glints: false };
@@ -225,19 +227,50 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     if (h !== hazeN) { haze = grid(haze, h, hazeL, MIST); hazeN = h; }
     place(haze, h);
   }
-  /* targets per cell from the light map: darkness falls with each band, light colour rises with it */
+  /* darkness and light for a band: darkness falls with each band, light colour rises with it. Shade (light a piece blocks) darkens
+     only mildly: the glyph ramp shows it (docs/look-and-feel.md), plus a cool tint */
+  const bandDark = (lvl: number, shade: number) => o.lighting ? Math.min(.9, o.dark * ([1, .62, .3, 0][lvl]! + shade * .08)) : 0;
+  const bandLight = (lvl: number, shade: number) => o.lighting ? o.bright * ([0, .05, .1, .16][lvl]! + (shade ? .05 + shade * .025 : 0)) : 0;
+  /* targets per cell from the light map */
   function targets() {
     if (!sc) return;
+    for (const c of cells) c.occ = false;
+    for (const L of sc.map.sources) if (!L.kind) { const p = at(L.sq); cells[p.r * 8 + p.c]!.occ = true; }
     for (const [sq, L] of Object.entries(sc.map.squares) as [Square, LightMap['squares'][Square]][]) {
       const p = at(sq), c = cells[p.r * 8 + p.c]!;
-      c.lvl = L.level; c.src = L.src;
-      // shade (light a piece blocks) darkens only mildly: the glyph ramp shows it (docs/look-and-feel.md), plus a cool tint
-      c.tDark = o.lighting ? Math.min(.9, o.dark * ([1, .62, .3, 0][L.level]! + L.shade * .08)) : 0;
+      c.lvl = L.level; c.src = L.src; c.shade = L.shade;
+      c.bDark = bandDark(L.level, L.shade);
       // a mark or move target shows its own colour wherever its light is at least as bright as the pieces'
       const warm = L.xc && L.x >= Math.max(L.w, L.b) ? hex(L.xc) : L.w && L.b ? mix(lw, lb, L.b / (L.w + L.b)) : L.b ? lb : lw;
-      c.tLight = o.lighting ? o.bright * ([0, .05, .1, .16][L.level]! + (L.shade ? .05 + L.shade * .025 : 0)) : 0;
-      c.tCol = L.shade ? mix(warm, COLD, Math.min(1, .55 + L.shade * .15)) : warm;
+      c.bLight = bandLight(L.level, L.shade);
+      c.bCol = L.shade ? mix(warm, COLD, Math.min(1, .55 + L.shade * .15)) : warm;
+      c.tDark = c.bDark; c.tLight = c.bLight; c.tCol = c.bCol;
     }
+  }
+  /* glowing particles (air.ts glows) lift the empty square under them by a band, tinted with their colour: the target moves
+     toward the next band's darkness and light, and the cells' easing does the rest. Never above DIM, so never brighter than a
+     piece's own light reaches. Cheap on purpose: 64 cells and a few dozen particles, no light-map recompute, no React. */
+  let lifted = '';
+  const ks = new Float32Array(64), cols = new Array<number>(64).fill(0);
+  function lift(t: number) {
+    const on = o.airlight && o.lighting && step().light;
+    ks.fill(0);
+    if (on) for (const g of air.glows(t)) {
+      const i = g.r * 8 + g.c, c = cells[i]!;
+      if (c.occ || c.lvl >= DIM) continue;
+      // a step, not a smooth fade: half a band for a faint glow, a full band for a bright one
+      ks[i] = Math.max(ks[i]!, g.k >= .5 ? 1 : .5); cols[i] = colorOf(g.col); c.liftT = t;
+    }
+    const lit: Square[] = [];
+    cells.forEach((c, i) => {
+      const k = ks[i]!;
+      c.tDark = k ? c.bDark + (bandDark(c.lvl + 1, 0) - c.bDark) * k : c.bDark;
+      c.tLight = k ? c.bLight + (bandLight(c.lvl + 1, 0) - c.bLight) * k : c.bLight;
+      c.tCol = k ? mix(c.bCol, cols[i]!, k * .6) : c.bCol;
+      if (k === 1) { const col = i % 8, row = i >> 3; lit.push((FILES[sc?.flipped ? 7 - col : col]! + (sc?.flipped ? row + 1 : 8 - row)) as Square); }
+    });
+    const key = lit.sort().join();
+    if (key !== lifted) { lifted = key; onLift?.(lit); }
   }
 
   function setGlows(s: FxScene) {
@@ -289,9 +322,11 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     const dt = Math.min((now - (last || now)) / 1000, .1), t = (now - t0) / 1000; last = now;
     const k = 1 - Math.exp(-dt / tau);
     let moving = false;
+    lift(t);
     for (const c of cells) {
       c.dark += (c.tDark - c.dark) * k; c.light += (c.tLight - c.light) * k; c.col = mix(c.col, c.tCol, k);
-      if (Math.abs(c.tDark - c.dark) > .003 || Math.abs(c.tLight - c.light) > .003) moving = true;
+      // easing after a move draws every frame; a glowing particle's lift (now or just ended) is ambient, so it keeps to 30 fps
+      if ((Math.abs(c.tDark - c.dark) > .003 || Math.abs(c.tLight - c.light) > .003) && t - c.liftT > 1) moving = true;
       // a lit cell shimmers with the flicker of the light that lights it
       const f = o.flicker && c.src >= 0 && sc ? flicker(sc.map.sources[c.src]!, t, o.flicker) : 1;
       // the darkness gives way only half as much as the light rises, so the floor doesn't pulse
@@ -377,7 +412,7 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       dead = true; cancelAnimationFrame(raf); ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       cv.removeEventListener('webglcontextlost', onLoss); cv.removeEventListener('webglcontextrestored', onBack);
-      cv.remove(); r.destroy(); glowTex.destroy(true); starTex.destroy(true); tex?.forEach(x => x.destroy()); sheet?.destroy(true);
+      onLift?.([]); cv.remove(); r.destroy(); glowTex.destroy(true); starTex.destroy(true); tex?.forEach(x => x.destroy()); sheet?.destroy(true);
     },
   };
 }

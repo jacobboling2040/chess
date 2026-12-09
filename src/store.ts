@@ -975,6 +975,14 @@ export function pieceLight(lm: LightMap | null, sq: Square): { col: string; amt:
   const foe = L.color === 'w' ? L.litB : L.litW, own = L.color === 'w' ? L.litW : L.litB, most = Math.max(foe, own);
   return { col: lightCol(L.color === 'w' ? 'b' : 'w'), amt: Math.round(foe / BRIGHT * 45), dim: Math.round((BRIGHT - most) / BRIGHT * 14) };
 }
+/* the squares a glowing particle is lifting by a band: their ground glyphs settle back to the lit look (style.css .gx[data-lift]).
+   Written straight to the DOM, not through React: it changes as often as an ember crosses a square line. */
+let liftedSq: Square[] = [];
+function liftGround(sqs: Square[]) {
+  for (const sq of liftedSq) if (!sqs.includes(sq)) sqEl(sq)?.querySelector('.gx')?.removeAttribute('data-lift');
+  for (const sq of sqs) sqEl(sq)?.querySelector('.gx')?.setAttribute('data-lift', '');
+  liftedSq = sqs;
+}
 function syncFx() {
   fxQueued = false;
   if (!fxWanted() || !dom.fx) {
@@ -984,7 +992,7 @@ function syncFx() {
   if (!fx) {
     if (fxLoading) return;
     fxLoading = true;
-    void import('./fx').then(m => m.startFx(dom.fx!, lost => { fxLost = lost; fxClasses(); })).then(l => {
+    void import('./fx').then(m => m.startFx(dom.fx!, lost => { fxLost = lost; fxClasses(); }, liftGround)).then(l => {
       fxLoading = false;
       if (!l) { fxDead = true; fxClasses(); return; }   // WebGL refused: stay on the CSS lights for this page load
       if (!fxWanted() || !dom.fx) { l.destroy(); return; }
