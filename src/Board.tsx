@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Color, Move, PieceSymbol, Square } from 'chess.js';
-import { FILES, S, addPremove, boardMounted, canMove, clearMarks, clearPremoves, curSet, dom, emit, evalTitle, goto, mo, plateName, plateStat, posAt, prePieces, preTargets, premoveSide, render, setDragging, setDrop, clearDrop, side, sqEl, sqName, toggleMark, tryMove, type MarkColor } from './store';
+import { FILES, S, addPremove, boardMounted, canMove, clearMarks, clearPremoves, curSet, dom, emit, evalTitle, fxHost, goto, mo, plateName, plateStat, posAt, prePieces, preTargets, premoveSide, render, setDragging, setDrop, clearDrop, side, sqEl, sqName, toggleMark, tryMove, type MarkColor } from './store';
 import { pieceChar, pieceEl } from './packs';
 import { Plan } from './Plan';
 
@@ -178,6 +178,8 @@ export function BoardColumn() {
         <div className="tilt" ref={tiltRef}>
           <div className="frame">
             <div id="board" ref={boardRef} role="grid" aria-label="Chess board" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onContextMenu={e => e.preventDefault()}>
+              {/* the effects canvas (fx.ts) draws in here, over the squares and under the pieces */}
+              <div className="fxl" ref={fxHost} aria-hidden="true" />
               <Squares />
             </div>
             {/* outside #board: inside it, the overlay would join the blend group of the moving piece lights */}

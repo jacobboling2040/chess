@@ -7,12 +7,14 @@ import type { CommandData } from '@ui-sdk/react/command';
 import { startEngine } from './engine';
 import { LEVELS, level, levelLabel } from './levels';
 import { THEMES, THEME_VARS, buildGround } from './themes';
-import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
+import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, defaultFlag, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
 import * as packs from './packs';
 import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
 import type { Db, DocHandle, Snap } from './online-db';
+import type { FxLayer, FxScene } from './fx';
+import { lightBoard, type PieceAt } from './lighting';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
 type MoveInput = string | { from: string; to: string; promotion?: string };
@@ -48,7 +50,7 @@ export function emit() { version++; flushSync(() => listeners.forEach(l => l()))
 export const useStore = () => useSyncExternalStore(subscribe, () => version);
 
 /** Elements the store animates or measures; the components register them. */
-export const dom: { board: HTMLElement | null; stage: HTMLElement | null; tilt: HTMLElement | null } = { board: null, stage: null, tilt: null };
+export const dom: { board: HTMLElement | null; stage: HTMLElement | null; tilt: HTMLElement | null; fx: HTMLElement | null } = { board: null, stage: null, tilt: null, fx: null };
 
 const ELO0 = 1200, STALE_Q = 5 * 60e3, IDLE_CLAIM = 3 * 60e3, ABORT_AFTER = 60e3;
 export { ELO0, STALE_Q, IDLE_CLAIM, ABORT_AFTER };
@@ -281,6 +283,9 @@ function animateMove(m: Move) {
     if (g) ghost(sqEl(at), other(m.color), m.captured, part(curAnim(), 'capture'), g.ctx, ms + 160);
   }
   slide(m.from, m.to, ms, dropped); drop = null;
+  fxMove = { moves: [{ from: m.from, to: m.to }], ms };
+  if (m.isKingsideCastle()) fxMove.moves.push({ from: 'h' + m.from[1] as Square, to: 'f' + m.from[1] as Square });
+  if (m.isQueensideCastle()) fxMove.moves.push({ from: 'a' + m.from[1] as Square, to: 'd' + m.from[1] as Square });
   if (m.isKingsideCastle()) slide('h' + m.from[1], 'f' + m.from[1], ms + 60);
   if (m.isQueensideCastle()) slide('a' + m.from[1], 'd' + m.from[1], ms + 60);
   if (m.promotion) sqEl(m.to)?.querySelector('.pc:not(.ghost)')?.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.8) drop-shadow(0 0 8px gold)' }, { filter: 'brightness(1)' }], { duration: 500, delay: ms });
@@ -828,7 +833,6 @@ export function applyCfg() {
   st.setProperty('--tiltk', pct(cfg.tiltAmt)); st.setProperty('--cornerop', pct(cfg.cornerOp));
   if (!mo('tilt')) tiltTo(0, 0);
 }
-export const defaultFlag = (k: FlagKey) => DEFS.find(x => x.k === k)?.d ?? true;
 export const curPreset = () => (Object.keys(PRESETS) as PresetName[]).find(p => FLAG_KEYS.every(k => S.cfg[k] === (PRESETS[p][k] ?? defaultFlag(k))));
 export function applyPreset(p: PresetName) { for (const k of FLAG_KEYS) S.cfg[k] = PRESETS[p][k] ?? defaultFlag(k); applyCfg(); save(); emit(); }
 export function setFlag(k: FlagKey, v: boolean) { if (S.cfg[k] === v) return; S.cfg[k] = v; applyCfg(); save(); emit(); }
@@ -863,6 +867,71 @@ if (!reduceMotion) {
     }, { passive: true });
   }
 }
+
+/* ---------- the effects layer (fx.ts, PixiJS on WebGL): lighting and particles under the pieces ----------
+   Code-split like online-db.ts and loaded only when Stepped lighting or Drifting embers is on, motion isn't reduced and
+   WebGL works. Until it runs, or if it can't, the CSS piece lights stay. It follows every store change; fxKey skips
+   recomputing the light map when nothing it depends on changed. */
+let fx: FxLayer | null = null, fxLoading = false, fxDead = false, fxLost = false, fxKey = '', fxFlip = false, fxQueued = false;
+let fxMove: { moves: { from: Square; to: Square }[]; ms: number } | null = null;
+let webgl: boolean | null = null;
+function hasWebGL() {
+  if (webgl === null) try {
+    const gl = document.createElement('canvas').getContext('webgl2') ?? document.createElement('canvas').getContext('webgl');
+    webgl = !!gl; gl?.getExtension('WEBGL_lose_context')?.loseContext();   // free the test context straight away
+  } catch { webgl = false; }
+  return webgl;
+}
+const fxWanted = () => (mo('lighting') || mo('embers')) && !fxDead && hasWebGL();
+/** What the board shows right now: a position under review, the board with premoves played, or the game. */
+function shownAt(): PieceAt {
+  const full = S.game.history({ verbose: true });
+  if (S.viewPly !== null) { const g = posAt(full, S.viewPly); return s => g.get(s); }
+  if (S.premoves.length) { const m = prePieces(); return s => m.get(s); }
+  return s => S.game.get(s);
+}
+function fxClasses() {
+  const on = !!fx && !fxLost;
+  document.body.classList.toggle('fx-lit', on && mo('lighting'));
+  document.body.classList.toggle('fx-bloom', on && mo('lighting') && mo('bloom'));
+}
+function syncFx() {
+  fxQueued = false;
+  if (!fxWanted() || !dom.fx) {
+    if (fx) { fx.destroy(); fx = null; fxKey = ''; }
+    fxClasses(); return;
+  }
+  if (!fx) {
+    if (fxLoading) return;
+    fxLoading = true;
+    void import('./fx').then(m => m.startFx(dom.fx!, lost => { fxLost = lost; fxClasses(); })).then(l => {
+      fxLoading = false;
+      if (!l) { fxDead = true; fxClasses(); return; }   // WebGL refused: stay on the CSS lights for this page load
+      if (!fxWanted() || !dom.fx) { l.destroy(); return; }
+      fx = l; syncFx();
+    }, e => { fxLoading = false; fxDead = true; console.warn('Effects layer failed to load:', e); });
+    return;
+  }
+  const c = S.cfg, reach = Math.max(1, Math.min(4, Math.round(c.glowSize / 100)));
+  fx.opts({ lighting: mo('lighting'), dark: c.darkAmt / 100, bright: c.glowAmt / 100, flicker: mo('flicker') ? c.flickAmt / 100 : 0,
+    bloom: mo('bloom'), embers: mo('embers') ? c.emberAmt / 100 : 0, hiq: c.hiq });
+  const at = shownAt();
+  let key = S.flipped + (S.sel ?? '') + reach + c.block + colOf('lw') + colOf('lb');
+  for (let i = 0; i < 64; i++) { const p = at((FILES[i % 8]! + (1 + (i >> 3))) as Square); key += p ? p.color + p.type : '.'; }
+  if (key !== fxKey) {
+    fxKey = key;
+    const scene: FxScene = { map: lightBoard(at, { reach, block: c.block, sel: S.sel }), flipped: S.flipped, lw: colOf('lw'), lb: colOf('lb'), snap: fxFlip !== S.flipped };
+    if (fxMove) { scene.moves = fxMove.moves; scene.ms = fxMove.ms; }
+    fx.scene(scene); fxFlip = S.flipped;
+  }
+  fxMove = null;
+  fxClasses();
+}
+/* after the current render: render() animates the move right after emit(), and the layer wants to know about that move */
+listeners.add(() => { if (!fxQueued) { fxQueued = true; queueMicrotask(syncFx); } });
+/** The board mounted (or unmounted) the box the layer draws in. */
+export function fxHost(el: HTMLElement | null) { if (fx && !el) { fx.destroy(); fx = null; fxKey = ''; } dom.fx = el; syncFx(); }
+
 applyTheme(S.theme);
 applyCfg();
 applyPieces();

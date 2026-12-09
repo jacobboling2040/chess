@@ -62,6 +62,14 @@ body.menu-open:not(.no-push) .stage{translate:calc(-1 * max(0px, min(420px, 92vw
 .drag{position:fixed;pointer-events:none;z-index:50;transform:translate(-50%,-50%) scale(1.12)}
 .sq.dragfrom .pc,.sq.dragfrom .glow{opacity:.25}
 .ghost{position:absolute;z-index:2}
+/* the effects canvas (fx.ts): over the squares and their ground glyphs, so it can darken them; under the pieces.
+   Highlights and coordinates sit on its level but later in the page, so darkness never covers them.
+   While it draws the lights, the CSS ones step aside; they come back if WebGL is lost. */
+.fxl{position:absolute;inset:0;z-index:1;pointer-events:none}
+.sq::before,.co{z-index:1}
+.fx-lit .glow{display:none}
+.fx-bloom #board .pc.w,.fx-bloom #board .pc.b{text-shadow:0 0 1px #000,0 0 2px #000,0 3px 0 rgba(0,0,0,.6)}
+.ps-image.fx-bloom #board .pc{filter:drop-shadow(0 0 1px rgba(0,0,0,.9)) drop-shadow(0 .05em 0 rgba(0,0,0,.55))}
 /* image piece sets (packs.ts writes a --img rule per piece): the glyph stays in the DOM but is hidden; the picture is a ::before.
    Tinted sets use the picture as a mask over the mood's piece colour. The filter sits on the piece so the mask doesn't clip it. */
 .pc.w{--pcol:var(--pw);--plight:color-mix(in srgb,var(--lw) 65%,transparent)}

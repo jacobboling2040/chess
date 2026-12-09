@@ -19,6 +19,8 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/Dialogs.tsx` | The New game dialog, the command palette, and the promotion / game-over dialog |
 | `src/Online.tsx` | The online panels: your game, nickname, games, lobbies and leaderboard |
 | `src/Plan.tsx` | The planning overlay over the board: arrows, circles, the aiming cursor and premove boxes and queue tags, with their stepped animations |
+| `src/lighting.ts` | The light model: which squares each piece lights (stepped bands), which squares are in a piece's shadow, and each light's flicker. Plain TypeScript, no rendering |
+| `src/fx.ts` | The effects layer: draws the lighting, source glows and particles with PixiJS on a WebGL canvas under the pieces. Code-split and loaded only when **Stepped lighting** or **Drifting embers** is on |
 | `src/premove.ts` | Premove targets (from piece geometry) and the board with queued premoves played on it |
 | `src/engine.ts` | Starts Stockfish in a Web Worker, with a small built-in engine as the fallback |
 | `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone picks Online in the New game dialog |
@@ -36,7 +38,7 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `.github/rulesets/main.json` | The branch ruleset protecting `main` |
 | `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` | How to contribute, how to report security problems, and notes for coding agents |
 
-Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [firebase](https://www.npmjs.com/package/firebase) (online play), [React](https://react.dev), [@ui-sdk/react](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
+Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [PixiJS](https://pixijs.com) (lighting and particles, loaded only when those effects are on), [firebase](https://www.npmjs.com/package/firebase) (online play), [React](https://react.dev), [@ui-sdk/react](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
 
 vs Stockfish and Pass & play work with no setup. Online play needs a Firebase project.
 
@@ -44,7 +46,10 @@ vs Stockfish and Pass & play work with no setup. Online play needs a Firebase pr
 
 - **The mode button** (top right, also the **N** key) opens **New game**: pick Stockfish, Pass & play or Online and its options. Nothing changes until you press **Start game**, and it asks before throwing away a game in progress. Quick play and Ranked start straight from the dialog's Online pane.
 - **☰** opens the menu: what you're playing, Take back / Hint, the move list, and (when online) your games, lobbies and the leaderboard. It hides again when you move or tap beside the board.
-- **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
+- **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lighting, embers, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
+- **Lighting** (**Settings › Light**): each piece lights the squares around it in hard steps (bright, dim, faint), the way a roguelike lights its map. Pieces block light, so a rook's light stops at the pawn in front of it and leaves a shadow behind. Lights flicker like flames, and the squares they light flicker with them. Unlit squares are dimmed, never hidden; **Darkness** sets how much. **Pieces cast shadows**, **Flickering lights**, **Bloom** (a soft glow around each light) and **Drifting embers** each have a switch. **Piece lights › Brightness** and **Light radius** also set the brightness and reach of the stepped lights.
+  - The lighting and embers are drawn with WebGL (`src/fx.ts`), which is downloaded only when one of them is on. It's never loaded on **Minimal** or when your system asks for reduced motion. Without WebGL, the older CSS piece lights are used instead.
+  - It draws only while something moves, pauses when the tab is hidden, and uses at most 2× pixel density. If frames run slow, it lowers the number of particles, then turns off bloom and drops to 1× density. **High-quality effects** off (as in **Lite**) starts it at the lower particle budget and 1× density.
 - **Settings › Pieces** picks the piece set (Glyphs, Letters, Pixel, or your own); **Settings › Motion** picks the animation style (Slide, Hop, Snap, Blink, or your own). Both are in the command palette too.
 - **Ctrl/⌘ K** opens the command palette.
 - **Premoves** (vs Stockfish and online): on the opponent's turn, move your pieces as usual to queue moves. Each piece waits on its square as a ghost in dashed lantern light, with a number for its place in the queue, and they play one per turn when your turn comes. A queued move that turns out to be illegal cancels the rest of the queue, and pawns that reach the last rank become queens. **Right-click** the board or press **Esc** to cancel them.
