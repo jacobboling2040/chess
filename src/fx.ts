@@ -20,6 +20,8 @@ export interface FxScene {
   moves?: { from: Square; to: Square }[]; ms?: number;
   /** jump straight to this scene (the board turned round) */
   snap?: boolean;
+  /** points that shed sparks: along arrows and around circles. f and r in squares from a1's corner (a1's centre is .5, .5) */
+  emit?: { f: number; r: number; col: string }[];
 }
 export interface FxOpts {
   lighting: boolean;
@@ -53,8 +55,8 @@ export interface ParticleKind {
 export interface FxLayer {
   scene(s: FxScene): void;
   opts(o: FxOpts): void;
-  /** a burst of particles at a square (for move and capture effects) */
-  burst(sq: Square, kind: ParticleKind, n: number): void;
+  /** a burst of particles at a square or a point (f, r as in FxScene.emit), optionally all in one colour */
+  burst(at: Square | { f: number; r: number }, kind: ParticleKind | 'spark' | 'mote', n: number, col?: string): void;
   destroy(): void;
 }
 
@@ -62,6 +64,17 @@ export interface FxLayer {
 export const EMBERS: ParticleKind = {
   colors: ['lw', 'lw', 'lb', '#ffd9a0'], life: [4, 9], size: [.05, .12], alpha: .8,
   speed: [.15, .45], dir: -Math.PI / 2, spread: .7, gravity: -.02, drag: .1, wobble: .12, lit: true,
+};
+
+/** A spark: a quick, hot flick that falls back down (hovering a move target, drawing a mark). */
+export const SPARK: ParticleKind = {
+  colors: ['lw'], life: [.25, .6], size: [.03, .07], alpha: 1,
+  speed: [.6, 1.5], dir: -Math.PI / 2, spread: Math.PI * .9, gravity: 1.6, drag: .6, wobble: 0,
+};
+/** A mote: a slow speck that lifts off an arrow or circle and fades. */
+export const MOTE: ParticleKind = {
+  colors: ['lw'], life: [.7, 1.5], size: [.025, .055], alpha: .9,
+  speed: [.05, .25], dir: -Math.PI / 2, spread: 1, gravity: -.1, drag: .4, wobble: .06,
 };
 
 /* Particle budgets: the most live particles at once. Measured in headless Chromium with software WebGL (SwiftShader) on an
@@ -134,6 +147,8 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     return sc?.flipped ? { c: 7 - f, r: rk } : { c: f, r: 7 - rk };
   };
   const center = (sq: Square) => { const p = at(sq), s = cell(); return { x: (p.c + .5) * s, y: (p.r + .5) * s }; };
+  /** a point in squares from a1's corner (FxScene.emit) to canvas pixels */
+  const point = (p: { f: number; r: number }) => { const s = cell(); return { x: (sc?.flipped ? 8 - p.f : p.f) * s, y: (sc?.flipped ? p.r : 8 - p.r) * s }; };
   const colorOf = (c: string) => c === 'lw' ? lw : c === 'lb' ? lb : hex(c);
   const step = () => STEPS[q]!;
   const res = () => step().res && o.hiq ? dpr() : 1;
@@ -160,31 +175,34 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       c.lvl = L.level; c.src = L.src;
       // shade (light a piece blocks) darkens only mildly: the glyph ramp shows it (docs/look-and-feel.md), plus a cool tint
       c.tDark = o.lighting ? Math.min(.9, o.dark * ([1, .62, .3, 0][L.level]! + L.shade * .08)) : 0;
-      const warm = L.w && L.b ? mix(lw, lb, L.b / (L.w + L.b)) : L.b ? lb : lw;
+      // a mark or move target shows its own colour wherever its light is at least as bright as the pieces'
+      const warm = L.xc && L.x >= Math.max(L.w, L.b) ? hex(L.xc) : L.w && L.b ? mix(lw, lb, L.b / (L.w + L.b)) : L.b ? lb : lw;
       c.tLight = o.lighting ? o.bright * ([0, .05, .1, .16][L.level]! + (L.shade ? .05 + L.shade * .025 : 0)) : 0;
       c.tCol = L.shade ? mix(warm, COLD, Math.min(1, .55 + L.shade * .15)) : warm;
     }
   }
 
   function setGlows(s: FxScene) {
-    const prev = new Map(glows.map(g => [g.L.sq, { x: g.s.x, y: g.s.y }]));
+    const key = (L: Source) => L.sq + (L.kind ?? '');
+    const prev = new Map(glows.map(g => [key(g.L), { x: g.s.x, y: g.s.y }]));
     for (const g of glows) g.s.destroy();
-    glows = s.map.sources.map(L => {
-      const sp = new Sprite(glowTex); sp.anchor.set(.5); sp.tint = L.color === 'w' ? lw : lb; glowL.addChild(sp);
+    // move targets light the floor but get no glow of their own: a glow on every reachable square would wash the board out
+    glows = s.map.sources.filter(L => L.kind !== 'target').map(L => {
+      const sp = new Sprite(glowTex); sp.anchor.set(.5); sp.tint = L.col ? hex(L.col) : L.color === 'w' ? lw : lb; glowL.addChild(sp);
       sp.width = sp.height = cell() * 2.2;
       const to = center(L.sq), mv = s.snap ? undefined : s.moves?.find(m => m.to === L.sq);
       // a moving piece's glow starts at its old square; a piece that stayed keeps its glow where it is
-      const from = mv ? center(mv.from) : s.snap ? to : prev.get(L.sq) ?? to;
+      const from = mv && !L.kind ? center(mv.from) : s.snap ? to : prev.get(key(L)) ?? to;
       sp.x = from.x; sp.y = from.y;
       return { s: sp, L, x: to.x, y: to.y, fx: from.x, fy: from.y, t: performance.now(), ms: mv ? s.ms ?? 250 : 0 };
     });
   }
 
   /* ---------- particles ---------- */
-  function spawn(k: ParticleKind, x: number, y: number, ambient: boolean) {
+  function spawn(k: ParticleKind, x: number, y: number, ambient: boolean, col?: string) {
     if (live.length >= cap()) return;
     const s = cell(), sz = rnd(k.size[0], k.size[1]) * s, dir = k.dir + rnd(-k.spread, k.spread), v = rnd(k.speed[0], k.speed[1]) * s;
-    const p = new Particle({ texture: dotTex, x, y, anchorX: .5, anchorY: .5, scaleX: sz / 32, scaleY: sz / 32, alpha: 0, tint: colorOf(k.colors[Math.floor(Math.random() * k.colors.length)]!) });
+    const p = new Particle({ texture: dotTex, x, y, anchorX: .5, anchorY: .5, scaleX: sz / 32, scaleY: sz / 32, alpha: 0, tint: colorOf(col ?? k.colors[Math.floor(Math.random() * k.colors.length)]!) });
     parts.addParticle(p);
     live.push({ p, k, vx: Math.cos(dir) * v, vy: Math.sin(dir) * v, age: 0, life: rnd(k.life[0], k.life[1]), a: k.alpha, w: Math.random() * 6.28, ambient });
   }
@@ -240,10 +258,14 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       if (e < 1) moving = true;
       g.s.alpha = .26 * o.bright * (o.flicker ? flicker(g.L, t, o.flicker) : 1) * (g.L.type === 'p' ? .7 : 1);
     }
+    // arrows and circles shed motes: about one and a half a second per point when Lively, half that when Gentle
+    if (sc?.emit && o.lighting) for (const e of sc.emit) if (Math.random() < dt * (o.lively ? 1.5 : .6)) {
+      const p = point(e); spawn(MOTE, p.x + rnd(-.08, .08) * cell(), p.y + rnd(-.08, .08) * cell(), false, e.col);
+    }
     stepParticles(dt, t);
     r.render(stage);
     urgent = moving;
-    if (o.flicker || live.length || (o.embers && ambientWant()) || moving) raf = requestAnimationFrame(frame);
+    if (o.flicker || live.length || (o.embers && ambientWant()) || sc?.emit?.length || moving) raf = requestAnimationFrame(frame);
     else { last = 0; tick = 0; }
   }
   function kick() { urgent = true; if (!raf && !dead && !lost) raf = requestAnimationFrame(frame); }
@@ -277,9 +299,10 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       while (live.length > cap()) parts.removeParticle(live.pop()!.p);
       targets(); kick();
     },
-    burst(sq, kind, n) {
-      const p = center(sq);
-      for (let i = 0; i < n; i++) spawn(kind, p.x, p.y, false);
+    burst(where, kind, n, col) {
+      const p = typeof where === 'string' ? center(where) : point(where);
+      const k = kind === 'spark' ? SPARK : kind === 'mote' ? MOTE : kind;
+      for (let i = 0; i < n; i++) spawn(k, p.x, p.y, false, col);
       kick();
     },
     destroy() {

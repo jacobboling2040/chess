@@ -419,6 +419,26 @@ a.linkbtn{display:inline-flex;align-items:center}
 /* ---------- settings switched off ---------- */
 .no-coords .co{display:none}
 .no-targets .sq.mv::after,.no-targets .sq.cap::after{display:none}
+/* move dots (Settings › Motion › Animate move dots): they light up outward from the piece in steps (--rd), then pulse in a
+   slow stepped rhythm, each out of step (--pd). Size and colour only, no opacity or transforms: those would put the dots on
+   their own compositor layers, which upsets the blended CSS piece lights. Hovering a target flares it (.hot, Board.tsx). */
+.sq.mv::after{animation:dotin .24s steps(3) backwards calc(var(--rd,0) * 55ms),dotpulse 1.8s steps(1) calc(var(--rd,0) * 55ms + var(--pd,0ms)) infinite}
+.sq.cap::after{animation:capin .24s steps(3) backwards calc(var(--rd,0) * 55ms),cappulse 1.8s steps(1) calc(var(--rd,0) * 55ms + var(--pd,0ms)) infinite}
+@keyframes dotin{from{width:0;height:0}}
+@keyframes capin{from{inset:50%}}
+@keyframes dotpulse{50%{background:color-mix(in srgb,var(--lw) 60%,transparent);box-shadow:0 0 calc(var(--s)/70) var(--lw)}}
+@keyframes cappulse{50%{border-color:color-mix(in srgb,var(--lw) 50%,transparent)}}
+.sq.mv.hot::after{width:20%;height:20%;background:#fff;box-shadow:0 0 calc(var(--s)/30) var(--lw),0 0 calc(var(--s)/14) var(--lw);animation:none}
+.sq.cap.hot::after{inset:3%;border-color:#ff5a2a;box-shadow:0 0 calc(var(--s)/40) #ff5a2a,inset 0 0 calc(var(--s)/40) #ff8a3a;animation:redhot .45s steps(2) infinite}
+@keyframes redhot{50%{border-color:#ffb36b;box-shadow:0 0 calc(var(--s)/25) #ff7a2a,inset 0 0 calc(var(--s)/30) #ffb36b}}
+.no-tgtfx .sq.mv::after,.no-tgtfx .sq.cap::after{animation:none}
+@media(prefers-reduced-motion:reduce){.sq.mv::after,.sq.cap::after{animation:none}}
+/* arrows and circles flicker with the lights while the effects layer draws them (fill and stroke opacity: paint only) */
+.fx-lit .mk rect:not(.halo){animation:mkflick 2.6s steps(5) infinite}
+.fx-lit .mk .br{animation:mkflickb 2.6s steps(5) infinite}
+.fx-lit.no-lively .mk rect:not(.halo),.fx-lit.no-lively .mk .br{animation-duration:4.4s}
+@keyframes mkflick{20%{fill-opacity:.8}45%{fill-opacity:1}70%{fill-opacity:.88}}
+@keyframes mkflickb{20%{stroke-opacity:.8}45%{stroke-opacity:1}70%{stroke-opacity:.88}}
 .no-lastmv .sq.last:not(.hintsq)::before{display:none}
 .no-gx .gx{display:none}
 .no-fog #board::after{display:none}

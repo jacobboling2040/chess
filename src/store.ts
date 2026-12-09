@@ -14,7 +14,7 @@ import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type A
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
 import type { Db, DocHandle, Snap } from './online-db';
 import type { FxLayer, FxScene } from './fx';
-import { BRIGHT, lightBoard, type LightMap, type PieceAt } from './lighting';
+import { BRIGHT, lightBoard, type Extra, type LightMap, type PieceAt } from './lighting';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
 type MoveInput = string | { from: string; to: string; promotion?: string };
@@ -191,6 +191,11 @@ export const evalTitle = () => 'Evaluation: ' + (Math.abs(S.evalCp) >= 2000 ? (S
 export const side = (): Color => S.mode === 'local' ? S.game.turn() : S.me;   // whose pieces the person at the screen may move
 export const canMove = () => S.viewPly === null && !S.over && (S.mode === 'local' || (S.mode === 'online' ? onlineCanMove() : S.ready && S.game.turn() === S.me));
 export const sqName = (r: number, c: number) => (S.flipped ? FILES[7 - c]! + (r + 1) : FILES[c]! + (8 - r)) as Square;
+/** The squares the selected piece can move to (ep: an en passant capture): legal moves on your turn, premove targets otherwise. */
+export function selTargets(): { to: Square; ep: boolean }[] {
+  if (!S.sel || S.viewPly !== null) return [];
+  return canMove() ? S.game.moves({ square: S.sel, verbose: true }).map(m => ({ to: m.to, ep: m.isEnPassant() })) : preTargets(S.sel).map(to => ({ to, ep: false }));
+}
 export const sqEl = (s: string) => dom.board?.querySelector<HTMLElement>('[data-s="' + s + '"]') ?? null;
 /** The position after the first n moves (n < full.length). */
 export const posAt = (full: Move[], n: number) => new Chess(full[n]!.before);
@@ -338,6 +343,7 @@ let planId = 0;
 /* keep what just left for a moment so the overlay (Plan.tsx) can animate it out */
 function bury(items: Omit<Gone, 'id'>[]) {
   if (!items.length || !mo('planfx')) return;
+  for (const x of items) if (x.mark) fxBurst(x.mark.to, 'mote', 6, markCol(x.mark.c));   // a mark glitching away lets off a few motes
   const g = items.map(x => ({ ...x, id: ++planId }));
   S.gone.push(...g);
   setTimeout(() => { S.gone = S.gone.filter(x => !g.includes(x)); emit(); }, 520);
@@ -376,6 +382,7 @@ export function toggleMark(m: Mark) {
   const i = S.marks.findIndex(x => x.from === m.from && x.to === m.to), old = S.marks[i];
   m = { ...m, id: ++planId };
   if (old) bury([{ how: 'out', mark: old }]);
+  if (!old || old.c !== m.c) fxBurst(m.to, 'spark', 9, markCol(m.c));   // a puff of sparks where an arrow lands or a circle snaps shut
   if (!old) S.marks.push(m);
   else if (old.c === m.c) S.marks.splice(i, 1);
   else S.marks[i] = m;
@@ -906,12 +913,49 @@ export const lightCol = (c: Color) => hexMix(colOf('acc'), colOf(c === 'w' ? 'lw
 /* the light map for the board as shown, shared by the canvas and the board (glyph ramp, lit pieces); recomputed only when it changes */
 let lightKey = '', lightMap: LightMap | null = null;
 export function lightNow(): LightMap {
-  const c = S.cfg, reach = Math.max(1, Math.min(4, Math.round(c.glowSize / 100))), at = shownAt();
-  let key = (S.sel ?? '') + reach + c.block;
+  const c = S.cfg, reach = Math.max(1, Math.min(4, Math.round(c.glowSize / 100))), at = shownAt(), extra = extras();
+  let key = (S.sel ?? '') + reach + c.block + extra.map(x => x.sq + x.lv + x.col).join();
   for (let i = 0; i < 64; i++) { const p = at((FILES[i % 8]! + (1 + (i >> 3))) as Square); key += p ? p.color + p.type : '.'; }
-  if (key !== lightKey || !lightMap) { lightKey = key; lightMap = lightBoard(at, { reach, block: c.block, sel: S.sel }); }
+  if (key !== lightKey || !lightMap) { lightKey = key; lightMap = lightBoard(at, { reach, block: c.block, sel: S.sel, extra }); }
   return lightMap;
 }
+/** A planning mark's colour, as Plan's CSS mixes it: plain is the white light, Shift/Ctrl/Alt tint it green, red or blue. */
+export const markCol = (m: MarkColor) => m === 'o' ? colOf('lw') : hexMix(colOf('lw'), m === 'g' ? '#5ee06a' : m === 'r' ? '#ff3d3d' : '#4fa2ff', m === 'g' ? .72 : .75);
+/** A mark's path in squares from a1's corner: a knight's move bends along the long side first, like Plan.tsx draws it. */
+function markPath(m: Mark): { f: number; r: number }[] {
+  const a = { f: FILES.indexOf(m.from[0]!) + .5, r: Number(m.from[1]) - .5 }, b = { f: FILES.indexOf(m.to[0]!) + .5, r: Number(m.to[1]) - .5 };
+  const df = b.f - a.f, dr = b.r - a.r;
+  return Math.abs(df * dr) === 2 ? [a, Math.abs(dr) > Math.abs(df) ? { f: a.f, r: b.r } : { f: b.f, r: a.r }, b] : [a, b];
+}
+/** Points spaced along a path (or the four corners around a circle's square), for lights and for sparks. */
+function markPoints(m: Mark, step: number) {
+  if (m.from === m.to) { const p = markPath(m)[0]!; return [-.36, .36].flatMap(df => [-.36, .36].map(dr => ({ f: p.f + df, r: p.r + dr }))); }
+  const pts = markPath(m), out: { f: number; r: number }[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]!, b = pts[i + 1]!, L = Math.hypot(b.f - a.f, b.r - a.r);
+    for (let t = i ? 0 : .4; t <= L; t += step) out.push({ f: a.f + (b.f - a.f) * t / L, r: a.r + (b.r - a.r) * t / L });
+  }
+  return out;
+}
+/* the extra lights: each square an arrow or circle covers glows in the mark's colour, and each square the selected piece
+   can reach lights up a band, so the piece's reach reads as light spreading out from it */
+function extras(): Extra[] {
+  const out: Extra[] = [];
+  for (const m of S.drawing ? [...S.marks, S.drawing] : S.marks) {
+    const col = markCol(m.c), seen = new Set<string>();
+    for (const p of markPoints(m, .5)) {
+      const sq = (FILES[Math.floor(p.f)]! + (Math.floor(p.r) + 1)) as Square;
+      if (FILES[Math.floor(p.f)] && p.r >= 0 && p.r < 8 && !seen.has(sq)) { seen.add(sq); out.push({ sq, col, lv: 2, reach: 1, kind: 'mark' }); }
+    }
+  }
+  if (S.sel && mo('tgtfx')) {
+    const p = shownAt()(S.sel), col = p ? lightCol(p.color) : colOf('lw');
+    for (const t of selTargets()) out.push({ sq: t.to, col, lv: 2, reach: 0, kind: 'target' });
+  }
+  return out;
+}
+/** Sparks from the effects layer, if it's running: 'spark' flicks up and falls, 'mote' drifts off. */
+export function fxBurst(at: Square, kind: 'spark' | 'mote', n: number, col?: string) { if (fxLit()) fx?.burst(at, kind, n, col); }
 /** Which ramp tier of ground glyphs a square shows (themes.RAMP), and whether it's in cold shade. lm: lightNow(), or null when
     the layer isn't drawing (tier 0, the plain look). */
 export function groundTier(lm: LightMap | null, sq: Square): { tier: number; cold: boolean } {
@@ -947,10 +991,12 @@ function syncFx() {
   const c = S.cfg;
   fx.opts({ lighting: mo('lighting'), dark: c.darkAmt / 100, bright: c.glowAmt / 100, flicker: mo('flicker') ? c.flickAmt / 100 : 0,
     bloom: mo('bloom'), embers: mo('embers') ? c.emberAmt / 100 : 0, hiq: c.hiq, lively: mo('lively') });
-  const map = lightNow(), lw = lightCol('w'), lb = lightCol('b'), key = lightKey + S.flipped + lw + lb;
+  const map = lightNow(), lw = lightCol('w'), lb = lightCol('b'), key = lightKey + S.flipped + lw + lb + mo('planfx');
   if (key !== fxKey) {
     fxKey = key;
-    const scene: FxScene = { map, flipped: S.flipped, lw, lb, snap: fxFlip !== S.flipped };
+    // arrows and circles shed motes from points along them (when their animations are on)
+    const emit = mo('planfx') ? S.marks.flatMap(m => markPoints(m, .7).map(p => ({ ...p, col: markCol(m.c) }))) : [];
+    const scene: FxScene = { map, flipped: S.flipped, lw, lb, snap: fxFlip !== S.flipped, emit };
     if (fxMove) { scene.moves = fxMove.moves; scene.ms = fxMove.ms; }
     fx.scene(scene); fxFlip = S.flipped;
   }
