@@ -27,7 +27,7 @@ export const SETTINGS = [
   /* the WebGL effects layer (fx.ts): it replaces the CSS piece lights and glow when it runs, and they come back if it can't */
   { sec: 'light', k: 'lighting', t: 'Stepped lighting', d: true, s: { k: 'darkAmt', t: 'Darkness', min: 0, max: 85, d: 45, u: '%' } },
   { sec: 'light', k: 'block', t: 'Pieces cast shadows', d: true },
-  { sec: 'light', k: 'flicker', t: 'Flickering lights', d: true, s: { k: 'flickAmt', t: 'Flicker', min: 10, max: 100, d: 60, u: '%' } },
+  { sec: 'light', k: 'flicker', t: 'Flickering lights', d: true, s: { k: 'flickAmt', t: 'Flicker', min: 10, max: 100, d: 40, u: '%' } },
   { sec: 'light', k: 'bloom', t: 'Bloom', d: true },
   { sec: 'light', k: 'embers', t: 'Drifting embers', d: true, s: { k: 'emberAmt', t: 'Amount', min: 10, max: 100, d: 100, u: '%' } },
   { sec: 'light', k: 'hiq', t: 'High-quality effects', d: true },

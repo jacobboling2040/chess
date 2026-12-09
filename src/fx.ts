@@ -112,7 +112,7 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     return { d, l, dark: 0, light: 0, col: 0, tDark: 0, tLight: 0, tCol: 0, src: -1, lvl: 0 };
   });
 
-  let size = 0, o: FxOpts = { lighting: true, dark: .45, bright: 1, flicker: .6, bloom: true, embers: 1, hiq: true };
+  let size = 0, o: FxOpts = { lighting: true, dark: .45, bright: 1, flicker: .4, bloom: true, embers: 1, hiq: true };
   let sc: FxScene | null = null, lw = 0xffffff, lb = 0xffffff, tau = .09;
   let q = 0, frames = 0, slowSum = 0, raf = 0, last = 0, lost = false, dead = false, t0 = performance.now();
   /* source glows; a glow that's travelling with its piece eases from (fx, fy) to its square */
@@ -218,7 +218,7 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       if (Math.abs(c.tDark - c.dark) > .003 || Math.abs(c.tLight - c.light) > .003) moving = true;
       // a lit cell shimmers with the flicker of the light that lights it
       const f = o.flicker && c.src >= 0 && sc ? flicker(sc.map.sources[c.src]!, t, o.flicker) : 1;
-      c.d.alpha = c.lvl ? c.dark * (2 - f) : c.dark; c.l.alpha = c.light * f; c.l.tint = c.col;
+      c.d.alpha = c.lvl ? c.dark * (1 + (1 - f) * .5) : c.dark;   // the darkness gives way only half as much, so the floor doesn't pulse c.l.alpha = c.light * f; c.l.tint = c.col;
     }
     const bloom = o.bloom && step().bloom && o.lighting;
     glowL.visible = bloom;

@@ -80,9 +80,9 @@ export function lightBoard(at: PieceAt, o: LightOpts): LightMap {
     if (!p) continue;
     const reach = Math.max(1, o.reach - (p.type === 'p' ? 1 : 0) + (o.sel === sq ? 1 : 0));
     const h = hash(sq + p.color + p.type);
-    // pawns flicker quicker and shallower (small candles); the king and queen slower and deeper (big torches)
+    // a slow, shallow waver rather than a strobe: pawns a little quicker (small candles), the king and queen slower and deeper (torches)
     const big = p.type === 'k' || p.type === 'q';
-    sources.push({ sq, color: p.color, type: p.type, reach, rate: (big ? .6 : p.type === 'p' ? 1.3 : .9) + h * .5, depth: big ? .5 : .35, phase: hash(h + sq) });
+    sources.push({ sq, color: p.color, type: p.type, reach, rate: (big ? .3 : p.type === 'p' ? .55 : .4) + h * .25, depth: big ? .2 : .12, phase: hash(h + sq) });
   }
   const squares = {} as Record<Square, SquareLight>;
   for (let f = 0; f < 8; f++) for (let r = 0; r < 8; r++) {
@@ -103,6 +103,6 @@ export function lightBoard(at: PieceAt, o: LightOpts): LightMap {
 
 /** The flicker of a source at time t (seconds): a multiplier around 1, from two out-of-step waves so it never looks periodic. */
 export function flicker(L: Source, t: number, amount: number) {
-  const a = Math.PI * 2 * (L.rate * t + L.phase), w = Math.sin(a) * .6 + Math.sin(a * 2.37 + 1.3) * .4;
+  const a = Math.PI * 2 * (L.rate * t + L.phase), w = Math.sin(a) * .8 + Math.sin(a * 2.37 + 1.3) * .2;
   return 1 + w * L.depth * amount;
 }
