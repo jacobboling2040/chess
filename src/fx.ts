@@ -218,7 +218,8 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       if (Math.abs(c.tDark - c.dark) > .003 || Math.abs(c.tLight - c.light) > .003) moving = true;
       // a lit cell shimmers with the flicker of the light that lights it
       const f = o.flicker && c.src >= 0 && sc ? flicker(sc.map.sources[c.src]!, t, o.flicker) : 1;
-      c.d.alpha = c.lvl ? c.dark * (1 + (1 - f) * .5) : c.dark;   // the darkness gives way only half as much, so the floor doesn't pulse c.l.alpha = c.light * f; c.l.tint = c.col;
+      // the darkness gives way only half as much as the light rises, so the floor doesn't pulse
+      c.d.alpha = c.lvl ? c.dark * (1 + (1 - f) * .5) : c.dark; c.l.alpha = c.light * f; c.l.tint = c.col;
     }
     const bloom = o.bloom && step().bloom && o.lighting;
     glowL.visible = bloom;
