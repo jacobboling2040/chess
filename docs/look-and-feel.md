@@ -59,7 +59,7 @@ Both levels: motion stops when the tab is hidden, and reduced motion (the OS set
 - **Every particle is a glyph**: a character, in the same text look as the ground and the pieces. Embers, sparks, dust, snow, motes and bubbles are all drawn as characters. No soft round dots, no blurry sprites.
 - Particles are drawn above the floor but below the pieces. They brighten as they pass through light.
 - **A particle that gives off light (an ember, a firefly) lights the floor it is over.** The square under it steps up one light band while it's there and takes the particle's colour, the way a piece's light does. It never lights a square above the brightness of a piece's own light. Particles that only catch light (snow, dust) light nothing. This is a first try: judge it by eye, and on a phone for speed.
-- Each mood gets its own set (Forest: embers and fireflies; Snowfield: snow; and so on). That's planned work, not done yet.
+- Each mood has its own set, defined in `src/particles.ts` (Forest: embers and fireflies; Snowfield: snow; and so on). Sparks and motes from arrows and move dots are glyphs too. New effects pick particles from there by name rather than defining their own.
 - Never enough to hide a square or a piece.
 
 ## Always on top
@@ -92,6 +92,7 @@ Every effect has a switch, most have a slider, and all respect **Full / Lite / M
 - 2026-12-08: decided **Lively** is the default motion level; every piece breathes gently; pieces noticeably take on the light colour; shadowed squares get a cooler tint.
 
 - 2026-12-09: decided **every particle is a glyph** (the embers, sparks and motes built so far are soft dots and need redrawing as characters), and that a glowing particle lights the floor under it by one band. Chosen over a plain glyph and over a glyph with a fading trail.
+- 2026-12-09: each mood's air takes both sets of ideas put to the owner: the core particles at every motion level, the weather extras (gusts, drips, rare glowing ones) only when Lively. On a phone, Lite keeps the glyphs and drops the floor light first.
 
 ## Open questions
 
