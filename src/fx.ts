@@ -13,7 +13,8 @@
 import 'pixi.js/particle-container';
 import { Container, Particle, ParticleContainer, Rectangle, Sprite, Texture, WebGLRenderer } from 'pixi.js';
 import type { Square } from 'chess.js';
-import { BRIGHT, DIM, FILES, flicker, type LightMap, type Source } from './lighting';
+import { BRIGHT, DIM, FILES, flicker, type Level, type LightMap, type Source } from './lighting';
+import { flashLevel } from './moments';
 import { createAir, type AirParticle } from './air';
 import { ALL_GLYPHS, type KindId } from './particles';
 
@@ -54,10 +55,13 @@ export interface FxOpts {
   /** specular glints on lit squares */
   glints: boolean;
 }
+/** A floor cell stepped up to peak for ms, starting delay ms from now, in col (#rrggbb): rings, rays and climbs are made of these */
+export interface FlashCell { sq: Square; peak: Level; col: string; delay: number; ms: number }
 export interface FxLayer {
   scene(s: FxScene): void;
   opts(o: FxOpts): void;
-  /* The hooks other effects use (the move and capture animations): they pick particles by name from particles.ts. */
+  /* The hooks the moment effects (moments.ts, through store.ts) and the planning marks use: particles are picked by name
+     from particles.ts. */
   /** a burst of n particles of one kind at a square or a point (f, r as in FxScene.emit), optionally all in one colour */
   burst(at: Square | { f: number; r: number }, kind: KindId, n: number, col?: string): void;
   /** 1 is normal; lower slows the air, dims it and stops new particles; ms eases there */
@@ -65,14 +69,17 @@ export interface FxLayer {
   /** a push through the air from a square or point. dir is in board terms (0 toward the h-file, -π/2 toward rank 8), turned
       for you when the board is flipped; strength in squares per second; it fades over ms */
   gust(from: Square | { f: number; r: number }, dir: number, strength: number, ms?: number): void;
+  /** step floor cells up for a moment, falling back in steps (moments.flashLevel); end() removes them at once and the cells
+      ease back. Does nothing while the lighting is off or the quality step has dropped the floor light */
+  flash(cells: FlashCell[]): { end(): void };
   /** how far the board leans toward the pointer, -1..1 each way: glints catch the light as it moves */
   lean(x: number, y: number): void;
   destroy(): void;
 }
 
 /* adaptive quality steps: particle share, bloom allowed, full resolution allowed, glowing particles light the floor.
-   The order they drop in: half the particles, then the floor-light (and the bloom and resolution), then none. */
-/* adaptive quality steps: particle share, bloom allowed, full resolution allowed */
+   The order they drop in: half the particles (and burst debris), then the floor-light, moment flashes and gusts (and the
+   bloom and resolution), then none. */
 const STEPS = [{ p: 1, bloom: true, res: true, light: true }, { p: .5, bloom: true, res: true, light: true }, { p: .25, bloom: false, res: false, light: false }, { p: 0, bloom: false, res: false, light: false }];
 const SLOW_MS = 1000 / 45, SAMPLE = 60;
 /* flicker and the drifting air are slow: 30 frames a second is plenty, and it halves the cost on phones (and quarters it on
@@ -252,6 +259,10 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
      piece's own light reaches. Cheap on purpose: 64 cells and a few dozen particles, no light-map recompute, no React. */
   let lifted = '';
   const ks = new Float32Array(64), cols = new Array<number>(64).fill(0);
+  /* moment flashes (FxLayer.flash): start and length in ms on the loop's clock (t * 1000) */
+  type Flash = { sq: Square; peak: Level; col: number; start: number; ms: number };
+  let flashes: Flash[] = [];
+  /** returns true while a flash runs, so the loop draws every frame for it (they last under half a second) */
   function lift(t: number) {
     const on = o.airlight && o.lighting && step().light;
     ks.fill(0);
@@ -271,6 +282,18 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     });
     const key = lit.sort().join();
     if (key !== lifted) { lifted = key; onLift?.(lit); }
+    // moment flashes go over everything else, pieces' squares included (a king or a victim's square flares too); cells are
+    // found by square every frame, so a flash follows the board if it turns
+    const ms = t * 1000;
+    flashes = flashes.filter(f => ms - f.start < f.ms);
+    for (const f of flashes) {
+      const p = (ms - f.start) / f.ms;
+      if (p < 0) continue;
+      const pos = at(f.sq), c = cells[pos.r * 8 + pos.c]!, band = flashLevel(f.peak, c.lvl as Level, p);
+      if (band <= c.lvl || bandLight(band, 0) <= c.tLight) continue;
+      c.tDark = bandDark(band, 0); c.tLight = bandLight(band, 0); c.tCol = mix(c.bCol, f.col, .6);
+    }
+    return flashes.length > 0;
   }
 
   function setGlows(s: FxScene) {
@@ -321,8 +344,7 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     if (!urgent && last && now - last < AMBIENT_MS - 2) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min((now - (last || now)) / 1000, .1), t = (now - t0) / 1000; last = now;
     const k = 1 - Math.exp(-dt / tau);
-    let moving = false;
-    lift(t);
+    let moving = lift(t);
     for (const c of cells) {
       c.dark += (c.tDark - c.dark) * k; c.light += (c.tLight - c.light) * k; c.col = mix(c.col, c.tCol, k);
       // easing after a move draws every frame; a glowing particle's lift (now or just ended) is ambient, so it keeps to 30 fps
@@ -400,12 +422,21 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     },
     burst(where, kind, n, col) {
       const p = typeof where === 'string' ? sqSq(where) : ptSq(where);
-      air.burst(kind, p.x, p.y, n, col); kick();
+      // the first quality step-down halves the bursts too; the last stops them
+      const k = Math.round(n * step().p); if (!k) return;
+      air.burst(kind, p.x, p.y, k, col); kick();
     },
     calm(level, ms) { air.calm(level, ms); kick(); },
     gust(from, dir, strength, ms) {
+      if (!step().light) return;   // dropped with the floor light when frames run slow
       const p = typeof from === 'string' ? sqSq(from) : ptSq(from);
       air.gust(p.x, p.y, sc?.flipped ? dir + Math.PI : dir, strength, ms); kick();
+    },
+    flash(list) {
+      if (!o.lighting || !step().light || !list.length) return { end() { /* nothing started */ } };
+      const now = performance.now() - t0, mine = list.map(f => ({ sq: f.sq, peak: f.peak, col: hex(f.col), start: now + f.delay, ms: f.ms }));
+      flashes.push(...mine); kick();
+      return { end() { flashes = flashes.filter(f => !mine.includes(f)); kick(); } };
     },
     lean(x, y) { leanX = x; leanY = y; if (o.glints) kick(); },
     destroy() {
