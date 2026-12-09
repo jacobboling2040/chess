@@ -5,18 +5,24 @@
    Layers, bottom to top: darkness (black per square), light (the light colour per square, in hard bands),
    drifting fog, source glows (a soft additive glow
    under each piece: the bloom), glints (specular sparkles on lit squares), then particles (additive).
+   Every particle is a glyph (docs/look-and-feel.md): particles.ts defines them, air.ts moves them, and this file draws them
+   from one small sheet of characters, so they cost what the old soft dots did.
    The loop runs only while something moves (flicker, particles, a light easing to a new position), stops when the
    tab is hidden, and steps its own quality down when frames run long. */
 // only the Pixi parts this layer uses; manageImports: false below stops Pixi pulling in the rest (events, accessibility, text...)
 import 'pixi.js/particle-container';
-import { Container, Particle, ParticleContainer, Sprite, Texture, WebGLRenderer } from 'pixi.js';
+import { Container, Particle, ParticleContainer, Rectangle, Sprite, Texture, WebGLRenderer } from 'pixi.js';
 import type { Square } from 'chess.js';
 import { BRIGHT, FILES, flicker, type LightMap, type Source } from './lighting';
+import { createAir, type AirParticle } from './air';
+import { ALL_GLYPHS, type KindId } from './particles';
 
 export interface FxScene {
   map: LightMap; flipped: boolean;
   /** white and black light colours, #rrggbb */
   lw: string; lb: string;
+  /** the mood's accent, ground-glyph and text colours, #rrggbb: the colour tokens particle kinds can use besides lw and lb */
+  palette: { acc: string; gl: string; ink: string };
   /** pieces that just moved (the mover and a castling rook): their glows travel along instead of jumping */
   moves?: { from: Square; to: Square }[]; ms?: number;
   /** jump straight to this scene (the board turned round) */
@@ -33,69 +39,49 @@ export interface FxOpts {
   /** flicker amount 0..1; 0 is off */
   flicker: number;
   bloom: boolean;
-  /** ambient ember amount 0..1; 0 is off */
-  embers: number;
-  /** full particle budget and resolution (off: Lite) */
+  /** ambient particle amount 0..1 (the Drifting air slider); 0 is off */
+  air: number;
+  /** the mood's air (themes.ts Theme.air, a particles.ts MOODS id) */
+  mood: string;
+  /** glowing particles light the floor under them */
+  airlight: boolean;
+  /** full resolution and particle counts (off: Lite) */
   hiq: boolean;
-  /** the motion level: Lively, or Gentle (half the flicker and embers) */
+  /** the motion level: Lively, or Gentle (half the flicker, and only the core particles) */
   lively: boolean;
   /** drifting fog thickness 0..1; 0 is off */
   haze: number;
   /** specular glints on lit squares */
   glints: boolean;
 }
-/** A kind of particle: how it's born, moves and fades. Effects 2 (mood particles) and 3 (move and capture effects) add their own. */
-export interface ParticleKind {
-  /** colours to pick from, #rrggbb ('lw' / 'lb' mean the current light colours) */
-  colors: string[];
-  /** life in seconds [min, max], size in fractions of a square [min, max], peak alpha */
-  life: [number, number]; size: [number, number]; alpha: number;
-  /** start speed in squares per second [min, max], direction in radians (0 is right, -π/2 is up) with a spread */
-  speed: [number, number]; dir: number; spread: number;
-  /** squares per second², added each second; drag 0..1 lost per second; sideways wobble in squares */
-  gravity: number; drag: number; wobble: number;
-  /** dimmer in unlit squares, brighter in lit ones */
-  lit?: boolean;
-}
 export interface FxLayer {
   scene(s: FxScene): void;
   opts(o: FxOpts): void;
-  /** a burst of particles at a square or a point (f, r as in FxScene.emit), optionally all in one colour */
-  burst(at: Square | { f: number; r: number }, kind: ParticleKind | 'spark' | 'mote', n: number, col?: string): void;
+  /* The hooks other effects use (the move and capture animations): they pick particles by name from particles.ts. */
+  /** a burst of n particles of one kind at a square or a point (f, r as in FxScene.emit), optionally all in one colour */
+  burst(at: Square | { f: number; r: number }, kind: KindId, n: number, col?: string): void;
+  /** 1 is normal; lower slows the air, dims it and stops new particles; ms eases there */
+  calm(level: number, ms?: number): void;
+  /** a push through the air from a square or point. dir is in board terms (0 toward the h-file, -π/2 toward rank 8), turned
+      for you when the board is flipped; strength in squares per second; it fades over ms */
+  gust(from: Square | { f: number; r: number }, dir: number, strength: number, ms?: number): void;
   /** how far the board leans toward the pointer, -1..1 each way: glints catch the light as it moves */
   lean(x: number, y: number): void;
   destroy(): void;
 }
 
-/** The built-in ambient proof: a few embers drifting up from the ground. Mood-specific sets come later. */
-export const EMBERS: ParticleKind = {
-  colors: ['lw', 'lw', 'lb', '#ffd9a0'], life: [4, 9], size: [.05, .12], alpha: .8,
-  speed: [.15, .45], dir: -Math.PI / 2, spread: .7, gravity: -.02, drag: .1, wobble: .12, lit: true,
-};
-
-/** A spark: a quick, hot flick that falls back down (hovering a move target, drawing a mark). */
-export const SPARK: ParticleKind = {
-  colors: ['lw'], life: [.25, .6], size: [.03, .07], alpha: 1,
-  speed: [.6, 1.5], dir: -Math.PI / 2, spread: Math.PI * .9, gravity: 1.6, drag: .6, wobble: 0,
-};
-/** A mote: a slow speck that lifts off an arrow or circle and fades. */
-export const MOTE: ParticleKind = {
-  colors: ['lw'], life: [.7, 1.5], size: [.025, .055], alpha: .9,
-  speed: [.05, .25], dir: -Math.PI / 2, spread: 1, gravity: -.1, drag: .4, wobble: .06,
-};
-
-/* Particle budgets: the most live particles at once. Measured in headless Chromium with software WebGL (SwiftShader) on an
-   860 px board at DPR 2: 60 fps up to 500 soft additive particles, 57 at 1,000, 52 at 2,000. A real GPU does better, so
-   these leave headroom; adaptive quality halves them if frames still run long. Ambient embers use a small part of it. */
-export const BUDGET = { full: 800, lite: 250 } as const;
-const AMBIENT = { full: 90, lite: 30 } as const;
-
+/* adaptive quality steps: particle share, bloom allowed, full resolution allowed, glowing particles light the floor.
+   The order they drop in: half the particles, then the floor-light (and the bloom and resolution), then none. */
 /* adaptive quality steps: particle share, bloom allowed, full resolution allowed */
-const STEPS = [{ p: 1, bloom: true, res: true }, { p: .5, bloom: true, res: true }, { p: .25, bloom: false, res: false }, { p: 0, bloom: false, res: false }];
+const STEPS = [{ p: 1, bloom: true, res: true, light: true }, { p: .5, bloom: true, res: true, light: true }, { p: .25, bloom: false, res: false, light: false }, { p: 0, bloom: false, res: false, light: false }];
 const SLOW_MS = 1000 / 45, SAMPLE = 60;
-/* flicker and drifting embers are slow: 30 frames a second is plenty, and it halves the cost on phones (and quarters it on
+/* flicker and the drifting air are slow: 30 frames a second is plenty, and it halves the cost on phones (and quarters it on
    120 Hz screens). A light easing after a move still draws every frame. */
 const AMBIENT_MS = 1000 / 30;
+/** the glyph sheet: every character in particles.ts once, in white, GLYPH_PX square each; fonts are given this long to load */
+const GLYPH_PX = 64, SHEET_COLS = 8, FONT_WAIT_MS = 1500;
+/** the glyphs are drawn at this share of their cell, which leaves room for the tallest ones */
+const GLYPH_FILL = .8;
 /** the tint of squares in shade: a cold blue, so the side away from a light reads as shade, not just as dark */
 const COLD = 0x6f8fd0;
 /** fog: a cool grey, and the thickest it gets at full strength */
@@ -113,6 +99,20 @@ const mix = (a: number, b: number, t: number) => {
   return ch(16) | ch(8) | ch(0);
 };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+
+/** Draw the glyph sheet in the ground glyphs' font and cut one texture per glyph (the order of ALL_GLYPHS). Waits a moment for
+    the web font, then draws with whatever the browser has, so blocked fonts never keep the particles away. */
+async function buildSheet() {
+  const family = getComputedStyle(document.documentElement).getPropertyValue('--fb').trim() || 'monospace';
+  try { await Promise.race([document.fonts.load('500 32px "IBM Plex Mono"'), new Promise(done => setTimeout(done, FONT_WAIT_MS))]); } catch { /* draw with the fallback font */ }
+  const rows = Math.ceil(ALL_GLYPHS.length / SHEET_COLS), c = document.createElement('canvas');
+  c.width = SHEET_COLS * GLYPH_PX; c.height = rows * GLYPH_PX;
+  const g = c.getContext('2d')!;
+  g.font = `500 ${GLYPH_PX * GLYPH_FILL}px ${family}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  ALL_GLYPHS.forEach((ch, i) => g.fillText(ch, (i % SHEET_COLS + .5) * GLYPH_PX, (Math.floor(i / SHEET_COLS) + .5) * GLYPH_PX));
+  const sheet = Texture.from(c);
+  return { sheet, tex: ALL_GLYPHS.map((_, i) => new Texture({ source: sheet.source, frame: new Rectangle((i % SHEET_COLS) * GLYPH_PX, Math.floor(i / SHEET_COLS) * GLYPH_PX, GLYPH_PX, GLYPH_PX) })) };
+}
 
 /** A soft round dot: white with a hot centre, fading out. Tinted per sprite. */
 function softTexture(px: number, core: number) {
@@ -146,10 +146,11 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
 
   const stage = new Container(), darkL = new Container(), lightL = new Container(), glowL = new Container();
   const hazeL = new Container(), glintL = new Container();
-  const parts = new ParticleContainer({ dynamicProperties: { position: true, color: true, vertex: true } });
+  // uvs: each particle shows its own glyph from the one sheet
+  const parts = new ParticleContainer({ dynamicProperties: { position: true, color: true, vertex: true, uvs: true } });
   glowL.blendMode = 'add'; parts.blendMode = 'add'; glintL.blendMode = 'add';
   stage.addChild(darkL, lightL, hazeL, glowL, glintL, parts);
-  const glowTex = softTexture(128, .25), dotTex = softTexture(32, .3), starTex = starTexture();
+  const glowTex = softTexture(128, .25), starTex = starTexture();
   /* fog: a grid of small flat cells (GRID_N per square side), thicker over dark squares. Flat cells, not soft puffs: puffs
      overlap, and every overlapping pixel costs fill rate, which phones lack */
   type GridCell = { s: Sprite; u: number; v: number };
@@ -168,13 +169,15 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     return { d, l, dark: 0, light: 0, col: 0, tDark: 0, tLight: 0, tCol: 0, src: -1, lvl: 0 };
   });
 
-  let size = 0, o: FxOpts = { lighting: true, dark: .35, bright: 1, flicker: .4, bloom: true, embers: 1, hiq: true, lively: true, haze: 0, glints: false };
-  let sc: FxScene | null = null, lw = 0xffffff, lb = 0xffffff, tau = .09;
+  let size = 0, o: FxOpts = { lighting: true, dark: .35, bright: 1, flicker: .4, bloom: true, air: 1, mood: 'forest', airlight: true, hiq: true, lively: true, haze: 0, glints: false };
+  let sc: FxScene | null = null, lw = 0xffffff, lb = 0xffffff, acc = 0xffffff, gl = 0xffffff, ink = 0xffffff, tau = .09;
   let q = 0, frames = 0, slowSum = 0, raf = 0, last = 0, tick = 0, urgent = true, lost = false, dead = false, t0 = performance.now();
   /* source glows; a glow that's travelling with its piece eases from (fx, fy) to its square */
   let glows: { s: Sprite; L: Source; x: number; y: number; fx: number; fy: number; t: number; ms: number }[] = [];
-  type P = { p: Particle; k: ParticleKind; vx: number; vy: number; age: number; life: number; a: number; w: number; ambient: boolean };
-  let live: P[] = [];
+  /* the air (air.ts) decides what exists; each of its particles gets one Pixi particle, made once the glyph sheet is ready */
+  const air = createAir();
+  const view = new Map<AirParticle, Particle>();
+  let tex: Texture[] | null = null, sheet: Texture | null = null;
 
   const cell = () => size / 8;
   /** screen cell of a square, honouring the board's orientation */
@@ -183,25 +186,25 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     return sc?.flipped ? { c: 7 - f, r: rk } : { c: f, r: 7 - rk };
   };
   const center = (sq: Square) => { const p = at(sq), s = cell(); return { x: (p.c + .5) * s, y: (p.r + .5) * s }; };
-  /** a point in squares from a1's corner (FxScene.emit) to canvas pixels */
-  const point = (p: { f: number; r: number }) => { const s = cell(); return { x: (sc?.flipped ? 8 - p.f : p.f) * s, y: (sc?.flipped ? p.r : 8 - p.r) * s }; };
-  const colorOf = (c: string) => c === 'lw' ? lw : c === 'lb' ? lb : hex(c);
+  /** a point in squares from a1's corner (FxScene.emit) to squares from the screen's top left, which is what air.ts works in */
+  const ptSq = (p: { f: number; r: number }) => ({ x: sc?.flipped ? 8 - p.f : p.f, y: sc?.flipped ? p.r : 8 - p.r });
+  const sqSq = (sq: Square) => { const p = at(sq); return { x: p.c + .5, y: p.r + .5 }; };
+  /** a colour token from particles.ts, or #rrggbb */
+  const colorOf = (c: string) => c === 'lw' ? lw : c === 'lb' ? lb : c === 'acc' ? acc : c === 'gl' ? gl : c === 'ink' ? ink : hex(c);
   const step = () => STEPS[q]!;
   const res = () => step().res && o.hiq ? dpr() : 1;
-  const cap = () => Math.round((o.hiq ? BUDGET.full : BUDGET.lite) * step().p);
-  const ambientWant = () => Math.min(cap(), Math.round((o.hiq ? AMBIENT.full : AMBIENT.lite) * o.embers * step().p));
+  const syncAir = () => air.opts({ mood: o.mood, lively: o.lively, lite: !o.hiq, amount: o.air, share: step().p });
 
   function layout() {
     const w = host.clientWidth;
     if (!w) return;
-    const old = size; size = w;
+    size = w;
     r.resize(w, w, res());
     const s = cell();
     cells.forEach((c, i) => { for (const sp of [c.d, c.l]) { sp.x = (i % 8) * s; sp.y = Math.floor(i / 8) * s; sp.width = sp.height = s; } });
     for (const g of glows) { const p = center(g.L.sq); g.x = g.fx = p.x; g.y = g.fy = p.y; g.s.width = g.s.height = s * 2.2; }
     for (const g of glints) { g.s.x = (g.i % 8 + .2 + hash(g.i, 1) * .6) * s; g.s.y = (Math.floor(g.i / 8) + .2 + hash(g.i, 2) * .6) * s; g.s.width = g.s.height = s * .16; }
     buildHaze();
-    if (old) for (const pt of live) { pt.p.x *= w / old; pt.p.y *= w / old; }
     kick();
   }
 
@@ -254,36 +257,25 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
   }
 
   /* ---------- particles ---------- */
-  function spawn(k: ParticleKind, x: number, y: number, ambient: boolean, col?: string) {
-    if (live.length >= cap()) return;
-    const s = cell(), sz = rnd(k.size[0], k.size[1]) * s, dir = k.dir + rnd(-k.spread, k.spread), v = rnd(k.speed[0], k.speed[1]) * s;
-    const p = new Particle({ texture: dotTex, x, y, anchorX: .5, anchorY: .5, scaleX: sz / 32, scaleY: sz / 32, alpha: 0, tint: colorOf(col ?? k.colors[Math.floor(Math.random() * k.colors.length)]!) });
-    parts.addParticle(p);
-    live.push({ p, k, vx: Math.cos(dir) * v, vy: Math.sin(dir) * v, age: 0, life: rnd(k.life[0], k.life[1]), a: k.alpha, w: Math.random() * 6.28, ambient });
-  }
-  /** light level (0..1) under a point, so lit embers brighten as they drift through a lit patch */
-  function litAt(x: number, y: number) {
-    const s = cell(), c = Math.floor(x / s), rr = Math.floor(y / s);
-    return c < 0 || c > 7 || rr < 0 || rr > 7 ? 0 : cells[rr * 8 + c]!.lvl / BRIGHT;
-  }
-  function stepParticles(dt: number, t: number) {
-    const s = cell(), want = o.embers > 0 ? ambientWant() : 0;
-    let amb = 0;
-    for (const pt of live) if (pt.ambient) amb++;
-    // top the embers up a few at a time, born anywhere on the board, so they never arrive in a wave
-    for (let i = 0; i < 2 && amb < want; i++, amb++) spawn(EMBERS, Math.random() * size, Math.random() * size, true);
-    const keep: P[] = [];
-    for (const pt of live) {
-      const k = pt.k; pt.age += dt;
-      if (pt.age >= pt.life || (pt.ambient && amb-- > want)) { parts.removeParticle(pt.p); continue; }
-      pt.vy += k.gravity * s * dt; const d = Math.pow(1 - k.drag, dt); pt.vx *= d; pt.vy *= d;
-      pt.p.x += (pt.vx + Math.sin(t * 1.7 + pt.w) * k.wobble * s) * dt; pt.p.y += pt.vy * dt;
-      if (pt.p.y < -s) pt.p.y += size + 2 * s;
-      const life = Math.sin(Math.PI * pt.age / pt.life);   // fade in and out
-      pt.p.alpha = pt.a * life * (k.lit ? .35 + .65 * litAt(pt.p.x, pt.p.y) : 1);
-      keep.push(pt);
+  /** a Pixi particle for each air particle that doesn't have one yet, and drop the ones that died; then place and fade them all */
+  function drawAir(t: number) {
+    for (const p of air.died) { const sp = view.get(p); if (sp) { parts.removeParticle(sp); view.delete(p); } }
+    if (!tex) return;
+    const s = cell();
+    for (const p of air.particles) {
+      let sp = view.get(p);
+      if (!sp) { sp = new Particle({ texture: tex[p.ch]!, anchorX: .5, anchorY: .5, alpha: 0, tint: colorOf(p.col) }); parts.addParticle(sp); view.set(p, sp); }
+      sp.x = p.x * s; sp.y = p.y * s; sp.scaleX = sp.scaleY = p.size * s / (GLYPH_PX * GLYPH_FILL); sp.alpha = air.alpha(p, t);
     }
-    live = keep;
+  }
+  function drawSheet() {
+    void buildSheet().then(b => {
+      if (dead) { b.tex.forEach(x => x.destroy()); b.sheet.destroy(true); return; }
+      tex = b.tex; sheet = b.sheet;
+      // the container draws every particle with its shared texture (its first particle's, unless set): the sheet, so set it now
+      parts.texture = tex[0]!;
+      kick();
+    });
   }
 
   /* ---------- the loop ---------- */
@@ -331,58 +323,61 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     }
     // arrows and circles shed motes: about one and a half a second per point when Lively, half that when Gentle
     if (sc?.emit && o.lighting) for (const e of sc.emit) if (Math.random() < dt * (o.lively ? 1.5 : .6)) {
-      const p = point(e); spawn(MOTE, p.x + rnd(-.08, .08) * cell(), p.y + rnd(-.08, .08) * cell(), false, e.col);
+      const p = ptSq(e); air.burst('mote', p.x + rnd(-.08, .08), p.y + rnd(-.08, .08), 1, e.col);
     }
-    stepParticles(dt, t);
+    air.step(dt, t, (c, rr) => cells[rr * 8 + c]!.lvl / BRIGHT);
+    drawAir(t);
     r.render(stage);
     urgent = moving;
-    if (o.flicker || live.length || (o.embers && ambientWant()) || sc?.emit?.length || o.haze || o.glints || moving) raf = requestAnimationFrame(frame);
+    if (o.flicker || air.active() || sc?.emit?.length || o.haze || o.glints || moving) raf = requestAnimationFrame(frame);
     else { last = 0; tick = 0; }
   }
   function kick() { urgent = true; if (!raf && !dead && !lost) raf = requestAnimationFrame(frame); }
   function degrade() {
-    q++; host.dataset.q = String(q);
-    while (live.length > cap()) parts.removeParticle(live.pop()!.p);
+    q++; host.dataset.q = String(q); syncAir();
     r.resize(size, size, res());
   }
 
   const onVis = () => { if (!document.hidden) { last = 0; kick(); } };
   const onLoss = (e: Event) => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; onLost(true); };
-  const onBack = () => { lost = false; onLost(false); layout(); };
+  const onBack = () => { lost = false; onLost(false); layout(); };   // Pixi uploads the glyph sheet again from its canvas
   document.addEventListener('visibilitychange', onVis);
   cv.addEventListener('webglcontextlost', onLoss); cv.addEventListener('webglcontextrestored', onBack);
   const ro = new ResizeObserver(layout); ro.observe(host);
   host.dataset.q = '0';
-  layout();
+  layout(); drawSheet();
 
   return {
     scene(s) {
-      const first = !sc; sc = s; lw = hex(s.lw); lb = hex(s.lb);
+      const first = !sc; sc = s; lw = hex(s.lw); lb = hex(s.lb); acc = hex(s.palette.acc); gl = hex(s.palette.gl); ink = hex(s.palette.ink);
       tau = s.ms ? Math.max(.06, s.ms / 3000) : .09;   // the light follows a moving piece about as fast as it slides
       targets(); setGlows(s);
       if (first || s.snap) for (const c of cells) { c.dark = c.tDark; c.light = c.tLight; c.col = c.tCol; }
       kick();
     },
     opts(n) {
-      // Gentle: half the flicker and half the embers of Lively
+      // Gentle: half the flicker (air.ts runs only the core particles)
       const resChanged = n.hiq !== o.hiq, hazeChanged = !n.haze !== !o.haze;
-      o = n.lively ? n : { ...n, flicker: n.flicker / 2, embers: n.embers / 2 };
+      o = n.lively ? n : { ...n, flicker: n.flicker / 2 };
+      syncAir();
       if (resChanged) layout(); else if (hazeChanged) buildHaze();
-      while (live.length > cap()) parts.removeParticle(live.pop()!.p);
       targets(); kick();
     },
     burst(where, kind, n, col) {
-      const p = typeof where === 'string' ? center(where) : point(where);
-      const k = kind === 'spark' ? SPARK : kind === 'mote' ? MOTE : kind;
-      for (let i = 0; i < n; i++) spawn(k, p.x, p.y, false, col);
-      kick();
+      const p = typeof where === 'string' ? sqSq(where) : ptSq(where);
+      air.burst(kind, p.x, p.y, n, col); kick();
+    },
+    calm(level, ms) { air.calm(level, ms); kick(); },
+    gust(from, dir, strength, ms) {
+      const p = typeof from === 'string' ? sqSq(from) : ptSq(from);
+      air.gust(p.x, p.y, sc?.flipped ? dir + Math.PI : dir, strength, ms); kick();
     },
     lean(x, y) { leanX = x; leanY = y; if (o.glints) kick(); },
     destroy() {
       dead = true; cancelAnimationFrame(raf); ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       cv.removeEventListener('webglcontextlost', onLoss); cv.removeEventListener('webglcontextrestored', onBack);
-      cv.remove(); r.destroy(); glowTex.destroy(true); dotTex.destroy(true); starTex.destroy(true);
+      cv.remove(); r.destroy(); glowTex.destroy(true); starTex.destroy(true); tex?.forEach(x => x.destroy()); sheet?.destroy(true);
     },
   };
 }

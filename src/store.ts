@@ -14,6 +14,7 @@ import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type A
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
 import type { Db, DocHandle, Snap } from './online-db';
 import type { FxLayer, FxScene } from './fx';
+import type { KindId } from './particles';
 import { BRIGHT, lightBoard, type Extra, type LightMap, type PieceAt } from './lighting';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
@@ -954,8 +955,11 @@ function extras(): Extra[] {
   }
   return out;
 }
-/** Sparks from the effects layer, if it's running: 'spark' flicks up and falls, 'mote' drifts off. */
-export function fxBurst(at: Square, kind: 'spark' | 'mote', n: number, col?: string) { if (fxLit()) fx?.burst(at, kind, n, col); }
+/** A burst of one of the registry's particles (particles.ts) from the effects layer, if it's running: 'spark' flicks up and falls, 'mote' drifts off. */
+export function fxBurst(at: Square, kind: KindId, n: number, col?: string) { if (fxLit()) fx?.burst(at, kind, n, col); }
+/* the hooks for the move and capture effects (docs/superpowers/specs/2026-12-09-ambiance-design.md): nothing calls them yet */
+export function fxCalm(level: number, ms?: number) { if (fx && !fxLost) fx.calm(level, ms); }
+export function fxGust(from: Square, dir: number, strength: number, ms?: number) { if (fx && !fxLost) fx.gust(from, dir, strength, ms); }
 /** Which ramp tier of ground glyphs a square shows (themes.RAMP), and whether it's in cold shade. lm: lightNow(), or null when
     the layer isn't drawing (tier 0, the plain look). */
 export function groundTier(lm: LightMap | null, sq: Square): { tier: number; cold: boolean } {
@@ -990,14 +994,14 @@ function syncFx() {
   }
   const c = S.cfg;
   fx.opts({ lighting: mo('lighting'), dark: c.darkAmt / 100, bright: c.glowAmt / 100, flicker: mo('flicker') ? c.flickAmt / 100 : 0,
-    bloom: mo('bloom'), embers: mo('embers') ? c.emberAmt / 100 : 0, hiq: c.hiq, lively: mo('lively'),
+    bloom: mo('bloom'), air: mo('embers') ? c.emberAmt / 100 : 0, mood: THEMES[S.theme]!.air, airlight: mo('airlight'), hiq: c.hiq, lively: mo('lively'),
     haze: mo('haze') ? c.hazeAmt / 100 : 0, glints: mo('glints') });
-  const map = lightNow(), lw = lightCol('w'), lb = lightCol('b'), key = lightKey + S.flipped + lw + lb + mo('planfx');
+  const map = lightNow(), lw = lightCol('w'), lb = lightCol('b'), pal = { acc: colOf('acc'), gl: colOf('gl'), ink: colOf('ink') }, key = lightKey + S.flipped + lw + lb + mo('planfx') + pal.acc + pal.gl + pal.ink;
   if (key !== fxKey) {
     fxKey = key;
     // arrows and circles shed motes from points along them (when their animations are on)
     const emit = mo('planfx') ? S.marks.flatMap(m => markPoints(m, .7).map(p => ({ ...p, col: markCol(m.c) }))) : [];
-    const scene: FxScene = { map, flipped: S.flipped, lw, lb, snap: fxFlip !== S.flipped, emit };
+    const scene: FxScene = { map, flipped: S.flipped, lw, lb, palette: pal, snap: fxFlip !== S.flipped, emit };
     if (fxMove) { scene.moves = fxMove.moves; scene.ms = fxMove.ms; }
     fx.scene(scene); fxFlip = S.flipped;
   }
