@@ -67,3 +67,38 @@ export function planFor(m: Moment, tier: Tier): Plan {
   p.ms = Math.max(p.debris ? DEBRIS_MS : 0, p.gust ? p.gust.ms : 0, ...p.flashes.map(f => f.delay + f.ms));
   return p;
 }
+
+/** The band a flash shows at progress p (0..1): its peak, then one band lower, then the square's own band, in steps
+    rather than a smooth fade (look-and-feel.md: stepped, not smooth). Never below the square's own band. */
+export function flashLevel(peak: Level, base: Level, p: number): Level {
+  return Math.max(base, p < .35 ? peak : p < .7 ? peak - 1 : base) as Level;
+}
+
+/* Fast play: newest wins, the small stuff is shed. Limits are in rank units (starting guesses). */
+const LIMIT: Record<Tier, number> = { lively: 10, gentle: 6, lite: 4 };
+/** cut: the moments still running, whose light the caller ends (the newest move wins); drop: moments shed to make room,
+    which the caller ends completely; ok false: the new moment itself was shed. */
+export interface Admit { ok: boolean; cut: Moment[]; drop: Moment[] }
+export function createBudget() {
+  let live: { m: Moment; until: number }[] = [];
+  return {
+    /** now and until are ms on the caller's clock */
+    admit(m: Moment, tier: Tier, now: number, until: number): Admit {
+      live = live.filter(x => x.until > now);
+      // shed what ranks no higher than the new one, lowest first (the older of equals: the new one is newest), until it
+      // fits; if that isn't enough, the new one is the smallest thing in the way and is shed instead, dropping nothing
+      let sum = live.reduce((s, x) => s + x.m.rank, 0) + m.rank;
+      const drop: Moment[] = [];
+      for (const x of live.filter(x => x.m.rank <= m.rank).sort((a, b) => a.m.rank - b.m.rank)) {
+        if (sum <= LIMIT[tier]) break;
+        drop.push(x.m); sum -= x.m.rank;
+      }
+      // a moment alone always fits
+      if (sum > LIMIT[tier] && drop.length < live.length) return { ok: false, cut: [], drop: [] };
+      live = live.filter(x => !drop.includes(x.m));
+      const cut = live.map(x => x.m);
+      live.push({ m, until });
+      return { ok: true, cut, drop };
+    },
+  };
+}
