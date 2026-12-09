@@ -1,6 +1,6 @@
 /* The planning overlay: arrows, circles and queued premoves, drawn over the board.
-   ART: lit pixels like the move-target dots, lantern boxes, Silkscreen queue tags. Marks cast a soft shadow and lean
-   with the pieces, so they sit on top of the board; an older mark that a newer one crosses dims, so the newest reads first.
+   ART: lit pixels like the move-target dots, lantern boxes, Silkscreen queue tags. Marks cast a soft shadow and lean with the
+   pieces, so they sit on top of the board. Where a newer mark crosses an older one, the older one dims on those squares only.
    MOTION: a roguelike terminal. Everything moves in steps, never smoothly: arrows are drawn live under a blinking target cursor,
    brackets snap shut, marks glitch away through random glyphs, queue tags drop in and count down.
    Turned off by Settings › Motion › "Animate arrows and premoves" (planfx) and by reduced motion. */
@@ -53,27 +53,31 @@ function scramble(el: Element, times: number, ms: number, last?: string) {
 /** A soft shadow a little below a pixel: two faint dark squares, the wider one fainter, so the mark floats over the board. */
 const SD = [[2.6, 'sd'], [1.6, 'sd sd2']] as const;
 const shadow = (x: number, y: number, k: number) => SD.map(([f, c]) => <rect key={c} className={c} x={x - k * f / 2 + .015} y={y - k * f / 2 + .035} width={k * f} height={k * f} />);
-function Pixel({ cls, x, y, k, o }: { cls: string; x: number; y: number; k: number; o: number }) {
+/** dim: the pixel sits on a square a newer mark crosses. It is an inner group, so the idle spark (which animates the outer
+    group's opacity) doesn't undo it. */
+function Pixel({ cls, x, y, k, o, dim }: { cls: string; x: number; y: number; k: number; o: number; dim?: boolean }) {
   const h = k * 2.4;
-  return <g className={cls} opacity={o}>{shadow(x, y, k)}<rect className="halo" x={x - h / 2} y={y - h / 2} width={h} height={h} /><rect x={x - k / 2} y={y - k / 2} width={k} height={k} /></g>;
+  return <g className={cls} opacity={o}><g className={dim ? 'dim' : undefined}>{shadow(x, y, k)}<rect className="halo" x={x - h / 2} y={y - h / 2} width={h} height={h} /><rect x={x - k / 2} y={y - k / 2} width={k} height={k} /></g></g>;
 }
-function ArrowArt({ m }: { m: Mark }) {
+const cell = (x: number, y: number) => Math.floor(x) + ',' + Math.floor(y);
+function ArrowArt({ m, over }: { m: Mark; over?: Set<string> }) {
   const t = trail(m);
   return <>
-    {t.px.map((p, i) => <Pixel key={i} cls="px" x={p.x} y={p.y} k={p.k} o={p.o} />)}
-    {t.head.map((p, i) => <Pixel key={'h' + i} cls="hd" x={p.x} y={p.y} k={.1} o={1} />)}
+    {t.px.map((p, i) => <Pixel key={i} cls="px" x={p.x} y={p.y} k={p.k} o={p.o} dim={over?.has(cell(p.x, p.y))} />)}
+    {t.head.map((p, i) => <Pixel key={'h' + i} cls="hd" x={p.x} y={p.y} k={.1} o={1} dim={over?.has(cell(p.x, p.y))} />)}
   </>;
 }
 const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 /** Four corner brackets around a square, like the capture marker. */
-function Brackets({ s, r = .42, l = .16, cls = 'br' }: { s: Square; r?: number; l?: number; cls?: string }) {
+function Brackets({ s, r = .42, l = .16, cls = 'br', over }: { s: Square; r?: number; l?: number; cls?: string; over?: Set<string> }) {
   const [cx, cy] = xy(s);
-  return <>{CORNERS.map(([sx, sy]) => {
+  return <g className={over?.has(cell(cx, cy)) ? 'dim' : undefined}>{CORNERS.map(([sx, sy]) => {
     const d = `M${cx + sx * r} ${cy + sy * (r - l)}V${cy + sy * r}H${cx + sx * (r - l)}`;
     return <g key={sx + ',' + sy} className={cls} data-x={sx} data-y={sy}><path className="sd" d={d} /><path className="halo" d={d} /><path d={d} /></g>;
-  })}</>;
+  })}</g>;
 }
-const Art = ({ m }: { m: Mark }) => m.from === m.to ? <Brackets s={m.from} /> : <ArrowArt m={m} />;
+/** over: the squares newer marks cross; this mark dims there so the newest reads first. */
+const Art = ({ m, over }: { m: Mark; over?: Set<string> }) => m.from === m.to ? <Brackets s={m.from} over={over} /> : <ArrowArt m={m} over={over} />;
 
 /* ---------- a mark: typed in by a block cursor (arrows) or snapped shut (circles), then idles ---------- */
 function typeIn(g: SVGGElement, m: Mark) {
@@ -92,25 +96,25 @@ function typeIn(g: SVGGElement, m: Mark) {
   px.forEach((r, i) => r.animate(stepped([{ opacity: Number(r.getAttribute('opacity')) }, { opacity: 1, offset: .03 }, { opacity: Number(r.getAttribute('opacity')), offset: .06 }]),
     { duration: 2800, delay: 1200 + i * 40, iterations: Infinity }));
 }
-function MarkG({ m, under }: { m: Mark; under: boolean }) {
+function MarkG({ m, over }: { m: Mark; over: Set<string> }) {
   const ref = useRef<SVGGElement>(null);
   useLayoutEffect(() => { if (fx() && ref.current) typeIn(ref.current, m); }, []);
-  return <g ref={ref} className={'mk c-' + m.c + (under ? ' under' : '')}><Art m={m} /></g>;
+  return <g ref={ref} className={'mk c-' + m.c}><Art m={m} over={over} /></g>;
 }
 /** The squares a mark passes over, to find where a newer mark crosses an older one. */
 function cells(m: Mark) {
   const out = new Set<string>(), pts = corners(m);
-  if (m.from === m.to) out.add(Math.floor(pts[0]![0]) + ',' + Math.floor(pts[0]![1]));
+  if (m.from === m.to) out.add(cell(...pts[0]!));
   for (let i = 0; i < pts.length - 1; i++) {
     const [p, q] = [pts[i]!, pts[i + 1]!], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    for (let t = 0; t <= L; t += .25) out.add(Math.floor(p[0] + (q[0] - p[0]) * t / L) + ',' + Math.floor(p[1] + (q[1] - p[1]) * t / L));
+    for (let t = 0; t <= L; t += .25) out.add(cell(p[0] + (q[0] - p[0]) * t / L, p[1] + (q[1] - p[1]) * t / L));
   }
   return out;
 }
-/** Older marks that a newer mark (or the one being drawn) crosses: they dim so the newest stays clear. */
-function underMarks(ms: Mark[]) {
+/** For each mark, the squares that newer marks (and the one being drawn) pass over. */
+function overMarks(ms: Mark[]) {
   const cs = ms.map(cells);
-  return ms.map((_, i) => cs.slice(i + 1).some(later => [...cs[i]!].some(c => later.has(c))));
+  return ms.map((_, i) => new Set(cs.slice(i + 1).flatMap(c => [...c])));
 }
 
 /* ---------- a mark leaving: every pixel jitters and flickers out, and a few random glyphs flash where it was ---------- */
@@ -203,7 +207,7 @@ export function Plan() {
       <svg viewBox="0 0 8 8">
         {pres.map(p => <PreBox key={p.id} p={p} />)}
         {S.gone.map(g => g.pre ? <GoneBox key={g.id} g={g} /> : g.mark ? <GoneMark key={g.id} m={g.mark} /> : null)}
-        {(() => { const under = underMarks(S.drawing ? [...S.marks, S.drawing] : S.marks); return S.marks.map((m, i) => <MarkG key={m.id} m={m} under={!!under[i]} />); })()}
+        {(() => { const over = overMarks(S.drawing ? [...S.marks, S.drawing] : S.marks); return S.marks.map((m, i) => <MarkG key={m.id} m={m} over={over[i]!} />); })()}
         {S.drawing && <Aim m={S.drawing} />}
       </svg>
       {pres.map((p, i) => <Tag key={p.id} p={p} n={i + 1} />)}

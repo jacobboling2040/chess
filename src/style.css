@@ -327,8 +327,8 @@ button.wide{width:100%}
 .mk path.sd{stroke:#000;stroke-width:.14;stroke-opacity:.3;transform:translate(.015px,.035px)}
 .mk .br,.mk .ret{fill:none;stroke-width:.06;stroke-linecap:square}
 .mk path.halo{stroke-width:.16;stroke-opacity:.2}
-/* an older mark that a newer one crosses steps back, so the newest reads first */
-.mk.under{opacity:.5}
+/* where a newer mark crosses an older one, the older one steps back on those squares, so the newest reads first */
+.mk .dim{opacity:.45}
 .mk .gly{stroke:none;font:700 .32px/1 var(--fb);text-anchor:middle;dominant-baseline:central}
 /* stroke-opacity, not opacity: an opacity animation gets its own compositor layer, which upsets the blended piece lights below */
 .aim .ret{stroke-width:.05;animation:blink 1s steps(1) infinite}
