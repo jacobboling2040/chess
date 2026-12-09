@@ -1,0 +1,94 @@
+/* Every particle in the game: the glyphs they're drawn with, the kinds (how each one lives) and each mood's mix.
+   Data only, like themes.ts: air.ts runs it and fx.ts draws it. Every particle is a character (docs/look-and-feel.md), so a new
+   look picks kinds from here by name and never defines its own. Add a glyph to GLYPHS, a kind to KINDS, then use it in a MOODS
+   entry or from a hook (fx burst). Characters stay ASCII plus ° · ≈ ˙ × so phones never substitute a font. */
+
+export const GLYPHS: Record<string, string> = {
+  flake: '*+·', ember: "^'°", firefly: '*+', soul: '°*', flame: '^*', plank: '°+·', bubble: 'oO°', wisp: '~≈-', dust: ".,'~", leaf: ",'\"",
+  pollen: '·*', mote: "·'", spark: "'`+×", streak: '-/_', sand: '-_', drip: "'`", splash: '.:', silt: '.,', current: '≈~', heat: '~',
+};
+/** every distinct glyph, in the order of the glyph sheet fx.ts draws */
+export const ALL_GLYPHS: readonly string[] = [...new Set(Object.values(GLYPHS).join(''))];
+
+/** How a kind of particle is born, moves and fades. Units: squares and seconds; dir in radians (0 is right, -π/2 is up). */
+export interface ParticleKind {
+  /** a GLYPHS id; each particle picks one of its characters */
+  glyphs: string;
+  /** theme tokens ('lw' / 'lb' are the current light colours, 'acc', 'gl', 'ink') or #rrggbb */
+  colors: string[];
+  life: [number, number]; size: [number, number]; alpha: number;
+  speed: [number, number]; dir: number; spread: number;
+  /** squares per second², added each second; drag 0..1 lost per second; sideways wobble in squares */
+  gravity: number; drag: number; wobble: number;
+  /** dimmer in unlit squares, brighter in lit ones (a glowing kind is its own light and doesn't need it) */
+  lit?: boolean;
+  /** how much the mood's wind pushes it, 0..1 */
+  wind?: number;
+  /** present: it glows and lifts the floor under it by this much, 0..1 */
+  light?: number;
+  /** slow on and off (fireflies): cycles per second, and the share of the cycle it's on */
+  blink?: { rate: number; duty: number };
+  /** a slow, shallow waver in brightness (candle sparks): depth 0..1 */
+  flicker?: number;
+  /** only born while a gust blows */
+  gustOnly?: boolean;
+  /** when it dies, n of this kind (a KINDS id) are born where it was */
+  then?: { kind: string; n: number };
+}
+
+const UP = -Math.PI / 2, DOWN = Math.PI / 2;
+
+export const KINDS = {
+  // Forest
+  ember: { glyphs: 'ember', colors: ['lw', 'lw', 'lb', '#ffd9a0'], life: [4, 9], size: [.36, .44], alpha: .7, speed: [.15, .45], dir: UP, spread: .7, gravity: -.02, drag: .1, wobble: .12, wind: .3, light: .7 },
+  firefly: { glyphs: 'firefly', colors: ['#d8f07a', '#f4ff9a'], life: [6, 12], size: [.36, .44], alpha: .7, speed: [.05, .2], dir: 0, spread: Math.PI, gravity: 0, drag: .3, wobble: .25, wind: .1, light: .6, blink: { rate: .35, duty: .5 } },
+  leaf: { glyphs: 'leaf', colors: ['gl', '#a8b86a'], life: [6, 11], size: [.36, .44], alpha: .6, speed: [.08, .2], dir: DOWN, spread: .6, gravity: .01, drag: .2, wobble: .3, wind: .8, lit: true },
+  pollen: { glyphs: 'pollen', colors: ['#e8e0a0'], life: [5, 10], size: [.36, .44], alpha: .5, speed: [.03, .1], dir: UP, spread: Math.PI, gravity: 0, drag: .3, wobble: .2, wind: .5, lit: true },
+  // Crypt
+  wisp: { glyphs: 'wisp', colors: ['gl', 'ink'], life: [7, 13], size: [.34, .5], alpha: .45, speed: [.04, .12], dir: 0, spread: .5, gravity: -.005, drag: .2, wobble: .18, wind: .2, lit: true },
+  dust: { glyphs: 'dust', colors: ['gl', 'ink'], life: [6, 12], size: [.36, .44], alpha: .45, speed: [.01, .05], dir: UP, spread: Math.PI, gravity: 0, drag: .4, wobble: .05, wind: .1, lit: true },
+  soulspark: { glyphs: 'soul', colors: ['lw'], life: [5, 9], size: [.36, .5], alpha: .7, speed: [.1, .25], dir: UP, spread: .4, gravity: -.03, drag: .15, wobble: .1, light: .6, flicker: .2 },
+  drip: { glyphs: 'drip', colors: ['gl'], life: [.5, .9], size: [.36, .44], alpha: .6, speed: [.4, .8], dir: DOWN, spread: .05, gravity: 1.2, drag: 0, wobble: 0, lit: true, then: { kind: 'splash', n: 2 } },
+  splash: { glyphs: 'splash', colors: ['gl'], life: [.4, .8], size: [.36, .44], alpha: .5, speed: [.15, .4], dir: UP, spread: Math.PI, gravity: .6, drag: .5, wobble: 0, lit: true },
+  candle: { glyphs: 'flame', colors: ['#ffd08a'], life: [3, 6], size: [.36, .44], alpha: .7, speed: [.1, .25], dir: UP, spread: .5, gravity: -.03, drag: .2, wobble: .08, light: .5, flicker: .3 },
+  // Snowfield
+  snow: { glyphs: 'flake', colors: ['ink', 'gl'], life: [7, 12], size: [.32, .46], alpha: .65, speed: [.12, .3], dir: DOWN, spread: .35, gravity: .01, drag: .1, wobble: .15, wind: 1, lit: true },
+  streak: { glyphs: 'streak', colors: ['ink'], life: [.8, 1.6], size: [.32, .45], alpha: .45, speed: [.8, 1.6], dir: 0, spread: .15, gravity: 0, drag: .1, wobble: 0, wind: 1, lit: true, gustOnly: true },
+  // Desert ruins
+  grit: { glyphs: 'dust', colors: ['gl', '#f0d8a8'], life: [5, 10], size: [.36, .44], alpha: .5, speed: [.1, .3], dir: 0, spread: .4, gravity: 0, drag: .2, wobble: .08, wind: 1, lit: true },
+  sand: { glyphs: 'sand', colors: ['gl'], life: [.9, 1.8], size: [.32, .45], alpha: .5, speed: [.8, 1.8], dir: 0, spread: .15, gravity: 0, drag: .1, wobble: 0, wind: 1, lit: true, gustOnly: true },
+  heat: { glyphs: 'heat', colors: ['gl'], life: [4, 8], size: [.4, .5], alpha: .35, speed: [.1, .25], dir: UP, spread: .3, gravity: -.01, drag: .1, wobble: .25, wind: .3, lit: true },
+  windember: { glyphs: 'ember', colors: ['#ff9a4a', 'lw'], life: [3, 6], size: [.36, .44], alpha: .7, speed: [.3, .7], dir: 0, spread: .5, gravity: -.02, drag: .1, wobble: .1, wind: .9, light: .6 },
+  // Sunken temple
+  bubble: { glyphs: 'bubble', colors: ['ink', 'gl'], life: [4, 8], size: [.32, .46], alpha: .55, speed: [.15, .4], dir: UP, spread: .3, gravity: -.03, drag: .1, wobble: .2, wind: .15, lit: true },
+  plankton: { glyphs: 'plank', colors: ['lw'], life: [6, 12], size: [.36, .44], alpha: .65, speed: [.03, .12], dir: 0, spread: Math.PI, gravity: 0, drag: .3, wobble: .2, wind: .15, light: .5, blink: { rate: .25, duty: .65 } },
+  silt: { glyphs: 'silt', colors: ['gl'], life: [6, 12], size: [.36, .44], alpha: .4, speed: [.05, .12], dir: DOWN, spread: .4, gravity: .01, drag: .3, wobble: .1, wind: .2, lit: true },
+  current: { glyphs: 'current', colors: ['gl'], life: [5, 9], size: [.4, .5], alpha: .4, speed: [.1, .25], dir: 0, spread: .3, gravity: 0, drag: .2, wobble: .2, wind: .8, lit: true },
+  // bursts (arrows, circles, move dots; piece 3's effects add theirs here)
+  spark: { glyphs: 'spark', colors: ['lw'], life: [.25, .6], size: [.36, .44], alpha: .7, speed: [.6, 1.5], dir: UP, spread: Math.PI * .9, gravity: 1.6, drag: .6, wobble: 0 },
+  mote: { glyphs: 'mote', colors: ['lw'], life: [.7, 1.5], size: [.36, .44], alpha: .7, speed: [.05, .25], dir: UP, spread: 1, gravity: -.1, drag: .4, wobble: .06 },
+} as const satisfies Record<string, ParticleKind>;
+export type KindId = keyof typeof KINDS;
+
+/** One mood's air. tier: 'core' kinds run at every motion level; 'extra' ones only when Lively. w: how often a kind is picked.
+    wind: dir in radians, base: always blowing (0..1), gusts: how strong the gusts get (Lively only). n: particles on the board. */
+export interface MoodMix {
+  kinds: { kind: KindId; w: number; tier: 'core' | 'extra' }[];
+  wind: { dir: number; base: number; gusts: number };
+  n: { lively: number; gentle: number; lite: number };
+}
+const N = { lively: 40, gentle: 20, lite: 12 };
+
+export const MOODS = {
+  forest: { kinds: [{ kind: 'ember', w: 1, tier: 'core' }, { kind: 'firefly', w: .8, tier: 'core' }, { kind: 'leaf', w: .7, tier: 'extra' }, { kind: 'pollen', w: .6, tier: 'extra' }],
+    wind: { dir: 0, base: .15, gusts: .3 }, n: N },
+  crypt: { kinds: [{ kind: 'wisp', w: 1, tier: 'core' }, { kind: 'dust', w: .8, tier: 'core' }, { kind: 'soulspark', w: .12, tier: 'extra' }, { kind: 'drip', w: .35, tier: 'extra' }, { kind: 'candle', w: .25, tier: 'extra' }],
+    wind: { dir: 0, base: 0, gusts: 0 }, n: N },
+  snowfield: { kinds: [{ kind: 'snow', w: 1, tier: 'core' }, { kind: 'streak', w: .6, tier: 'extra' }],
+    wind: { dir: .35, base: .5, gusts: .7 }, n: N },
+  desert: { kinds: [{ kind: 'grit', w: 1, tier: 'core' }, { kind: 'sand', w: .5, tier: 'extra' }, { kind: 'heat', w: .5, tier: 'extra' }, { kind: 'windember', w: .08, tier: 'extra' }],
+    wind: { dir: .15, base: .6, gusts: .8 }, n: N },
+  sunken: { kinds: [{ kind: 'bubble', w: 1, tier: 'core' }, { kind: 'plankton', w: .8, tier: 'core' }, { kind: 'silt', w: .6, tier: 'extra' }, { kind: 'current', w: .4, tier: 'extra' }],
+    wind: { dir: .4, base: .08, gusts: .1 }, n: N },
+} as const satisfies Record<string, MoodMix>;
+export type MoodId = keyof typeof MOODS;

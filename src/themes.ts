@@ -1,23 +1,26 @@
 import type { Square } from 'chess.js';
+import type { MoodId } from './particles';
 
 /* Mood presets. Each preset is a place: ground tones (lt/dk), the scatter of ground glyphs (gx), piece colours (pw/pb),
    the light each side gives off (lw/lb), and the panel palette (bg/pn/ln/ink/mu/acc). */
 export interface Theme {
   n: string; gx: string;
+  /** the mood's air (particles.ts MOODS) */
+  air: MoodId;
   lt: string; dk: string; gl: string; pw: string; pb: string; lw: string; lb: string;
   bg: string; pn: string; ln: string; ink: string; mu: string; acc: string; f1: string; f2: string;
 }
 
 export const THEMES: readonly Theme[] = [
-  { n: 'Forest', gx: ".,'\"`", lt: '#2f3a25', dk: '#222b1b', gl: '#7f9c55', pw: '#f4e7c6', pb: '#ee6a3c', lw: '#ffb24a', lb: '#ff5424',
+  { n: 'Forest', air: 'forest', gx: ".,'\"`", lt: '#2f3a25', dk: '#222b1b', gl: '#7f9c55', pw: '#f4e7c6', pb: '#ee6a3c', lw: '#ffb24a', lb: '#ff5424',
     bg: '#0a0d08', pn: '#11160e', ln: '#27301f', ink: '#e9e1c9', mu: '#8f927a', acc: '#e3a447', f1: '#1b2214', f2: '#0b0e09' },
-  { n: 'Crypt', gx: ".:·'", lt: '#363a41', dk: '#25282e', gl: '#808a9a', pw: '#e9eff1', pb: '#b994ff', lw: '#b6ff98', lb: '#9466ff',
+  { n: 'Crypt', air: 'crypt', gx: ".:·'", lt: '#363a41', dk: '#25282e', gl: '#808a9a', pw: '#e9eff1', pb: '#b994ff', lw: '#b6ff98', lb: '#9466ff',
     bg: '#09090c', pn: '#111318', ln: '#262a32', ink: '#dadee4', mu: '#868e9a', acc: '#93d66c', f1: '#1a1c22', f2: '#0a0b0e' },
-  { n: 'Snowfield', gx: "*.'·", lt: '#3d4c63', dk: '#2b374a', gl: '#c9d9f0', pw: '#fff8ea', pb: '#79b6ff', lw: '#d4e9ff', lb: '#5894ff',
+  { n: 'Snowfield', air: 'snowfield', gx: "*.'·", lt: '#3d4c63', dk: '#2b374a', gl: '#c9d9f0', pw: '#fff8ea', pb: '#79b6ff', lw: '#d4e9ff', lb: '#5894ff',
     bg: '#0a0f17', pn: '#111925', ln: '#25334a', ink: '#e5edf8', mu: '#8a9bb5', acc: '#8fcaff', f1: '#1a2333', f2: '#0a0e15' },
-  { n: 'Desert ruins', gx: '.~,_', lt: '#594027', dk: '#44301c', gl: '#e0ae6c', pw: '#fff1d2', pb: '#ff7c3e', lw: '#ffc06c', lb: '#ff5a1e',
+  { n: 'Desert ruins', air: 'desert', gx: '.~,_', lt: '#594027', dk: '#44301c', gl: '#e0ae6c', pw: '#fff1d2', pb: '#ff7c3e', lw: '#ffc06c', lb: '#ff5a1e',
     bg: '#110b06', pn: '#1a120b', ln: '#3b2b1a', ink: '#f4e3c5', mu: '#a88e6b', acc: '#ff8c3e', f1: '#2b1d10', f2: '#120c06' },
-  { n: 'Sunken temple', gx: "~≈.'", lt: '#183a3c', dk: '#0f2a2c', gl: '#52b8ae', pw: '#ebfffb', pb: '#ffd46a', lw: '#5ffff0', lb: '#ffb830',
+  { n: 'Sunken temple', air: 'sunken', gx: "~≈.'", lt: '#183a3c', dk: '#0f2a2c', gl: '#52b8ae', pw: '#ebfffb', pb: '#ffd46a', lw: '#5ffff0', lb: '#ffb830',
     bg: '#050d0f', pn: '#0b1618', ln: '#1b3235', ink: '#d6f2ee', mu: '#7aa4a1', acc: '#3fe2d2', f1: '#0f2224', f2: '#040b0c' },
 ];
 
