@@ -36,6 +36,8 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/settings.ts` | The look-and-feel settings (every switch and slider), presets and colour overrides |
 | `src/packs.ts` | Piece sets and animation styles: the built-ins, checks for custom ones, JSON packs, image import, and how styles play |
 | `src/Packs.tsx` | Settings › Pieces, and the animation style picker and editor in Settings › Motion |
+| `src/tint.ts` | Recolours a drawn piece set's artwork with the mood's piece colours |
+| `public/pieces/` | Artwork for the drawn piece sets, with authors and licences in [CREDITS.md](public/pieces/CREDITS.md) |
 | `src/levels.ts`, `src/themes.ts`, `src/types.ts`, `src/icons.tsx`, `src/controllers.ts` | Strength presets, mood presets, Firestore document types, icons, ui-sdk controllers |
 | `src/style.css` | Styles |
 | `public/stockfish.asm.js` | Stockfish 10, the asm.js build. It runs in a Web Worker (GPLv3, see `public/stockfish.COPYING`) |
@@ -79,7 +81,7 @@ vs Stockfish and Pass & play work with no setup. Quick play, Ranked and lobbies 
     - **Needs:** the floor light needs **Stepped lighting**. The glyphs need the effects layer to be running.
   - The lighting, particles, fog and glints are drawn with WebGL (`src/fx.ts`), which is downloaded only when one of them is on. Colour grading is plain CSS and works without it. It's never loaded on **Minimal** or when your system asks for reduced motion. Without WebGL, the older CSS piece lights are used instead.
   - It draws only while something moves, at 30 frames a second for flicker and particles (full rate while a move animates), pauses when the tab is hidden, and uses at most 1.5× pixel density. If frames run slow, it halves the particles (and the capture debris), then turns off the capture rings and gusts, the floor light from glowing particles and bloom and drops to 1× density, then stops the particles. **High-quality effects** off (as in **Lite**) starts it with fewer particles, no wind and 1× density; **Lite** also turns off **Glowing particles light the floor**.
-- **Settings › Pieces** picks the piece set (Glyphs, Letters, or your own); **Settings › Motion** picks the animation style: **By piece** (the default, where each piece moves its own way: a pawn steps, a knight hops, a bishop glides, a rook shoves, the queen sweeps and the king walks), Slide, Hop, Snap, Blink, or your own. Both are in the command palette too.
+- **Settings › Pieces** picks the piece set: Glyphs (the default), Letters, one of nine drawn sets (Cburnett, Merida, Fantasy, Chessnut, MPChess, Celtic, Spatial, RhosGFX, Pixel) or your own. **Tint to mood** (on by default) colours the drawn sets with the mood's piece colours and lets them take on nearby light; off shows their original colours. **Settings › Motion** picks the animation style: **By piece** (the default, where each piece moves its own way: a pawn steps, a knight hops, a bishop glides, a rook shoves, the queen sweeps and the king walks), Slide, Hop, Snap, Blink, or your own. Both are in the command palette too.
 - **Ctrl/⌘ K** opens the command palette.
 - **Premoves** (vs Stockfish and online): on the opponent's turn, move your pieces as usual to queue moves. Each piece waits on its square as a ghost in dashed lantern light, with a number for its place in the queue, and they play one per turn when your turn comes. A queued move that turns out to be illegal cancels the rest of the queue, and pawns that reach the last rank become queens. **Right-click** the board or press **Esc** to cancel them.
 - **Arrows and circles** for planning: **right-click** a square for a circle (corner brackets), or right-click and drag for an arrow (a trail of lit pixels). Marks cast a soft shadow and lean with the pieces; where a new mark crosses an older one, the older one dims on the squares they share. They take the mood's light; hold **Shift** for green, **Ctrl/⌘** for red or **Alt** for blue. Their stepped, roguelike animations (`src/Plan.tsx`) can be turned off in Settings › Motion. Drawing the same mark again removes it. A left-click on the board or any move clears them. On touch screens, the **↗** button by the menu turns on draw mode, where taps and drags draw instead of moving.
@@ -213,4 +215,4 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 
 ## License
 
-[GNU GPL v3 or later](LICENSE). The bundled Stockfish is also GPLv3 (`public/stockfish.COPYING`).
+[GNU GPL v3 or later](LICENSE). The bundled Stockfish is also GPLv3 (`public/stockfish.COPYING`). The drawn piece sets keep their own licences, listed in [public/pieces/CREDITS.md](public/pieces/CREDITS.md).

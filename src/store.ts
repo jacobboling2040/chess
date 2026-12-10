@@ -226,7 +226,8 @@ export function render(anim?: Anim) {
 /* ---------- piece sets and animation styles (definitions and checks live in packs.ts) ---------- */
 export const curSet = () => findSet(S.cfg.pieces);
 export const curAnim = () => findAnim(S.cfg.anim);
-const applyPieces = () => packs.applySetCss(curSet());
+const applyPieces = () => packs.applySetCss(curSet(), S.cfg.pieceTint ? { w: colOf('pw'), b: colOf('pb') } : null);
+export function setPieceTint(v: boolean) { S.cfg.pieceTint = v; applyPieces(); save(); emit(); }
 export function pickPieces(id: string) { if (!SETS.some(s => s.id === id)) return; S.cfg.pieces = id; applyPieces(); save(); emit(); }
 export function pickAnim(id: string) {
   if (!ANIMS.some(a => a.id === id)) return;
@@ -1122,6 +1123,7 @@ export function applyTheme(i: number) {
   for (const [k, cssVar] of Object.entries(THEME_VARS)) st.setProperty('--' + cssVar, colOf(k as ColorKey));
   const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]'); if (meta) meta.content = colOf('bg');
   S.GX = buildGround(t);
+  applyPieces();   // recoloured piece art follows the mood
 }
 export function pickMood(i: number) { if (i === S.theme) return; S.cfg.colors = {}; applyTheme(i); save(); emit(); }
 export function setColor(k: ColorKey, v: string | null) { if (v) S.cfg.colors[k] = v; else delete S.cfg.colors[k]; applyTheme(S.theme); emit(); }

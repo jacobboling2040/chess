@@ -3,14 +3,23 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { Field, FieldLabel } from '@ui-sdk/react/field';
 import type { Color } from 'chess.js';
 import { ANIMS, SETS, addAnimation, addPieceSet, animJson, cssUrl, glyph, importFiles, setJson, type AnimStyle, type PieceSet } from './packs';
-import { curAnim, curSet, removePack, pickAdded, pickAnim, pickPieces } from './store';
+import { tinted } from './tint';
+import { S, colOf, curAnim, curSet, removePack, pickAdded, pickAnim, pickPieces, setPieceTint } from './store';
 
 /** Two knights in a set's own style, drawn without the board's classes so any set previews correctly. */
 function Preview({ s }: { s: PieceSet }) {
+  const art = s.kind === 'image' && S.cfg.pieceTint ? s.art : undefined, pw = colOf('pw'), pb = colOf('pb');
+  const [mine, setMine] = useState<Partial<Record<'wn' | 'bn', string>>>({});
+  useEffect(() => {
+    if (s.kind !== 'image' || !art) { setMine({}); return; }
+    let live = true;
+    Promise.all([tinted(s.img.wn, 'w', art, pw), tinted(s.img.bn, 'b', art, pb)]).then(([wn, bn]) => { if (live) setMine({ wn, bn }); }, e => console.error(e));
+    return () => { live = false; };
+  }, [s, art, pw, pb]);
   const one = (c: Color) => {
     const col = 'var(--p' + c + ')';
     if (s.kind === 'image') {
-      const u = cssUrl(s.img[(c + 'n') as 'wn']);
+      const u = cssUrl(mine[(c + 'n') as 'wn'] ?? s.img[(c + 'n') as 'wn']);
       return <i className={'pv' + (s.tint ? ' tint' : '')} style={s.tint ? { '--m': u, '--c': col } as CSSProperties : { '--im': u } as CSSProperties} />;
     }
     return <i className="pv txt" style={{ fontFamily: s.kind === 'text' ? s.font : 'var(--sym)', color: col }}>{s.kind === 'text' ? s.chars.n : glyph('n')}</i>;
@@ -47,6 +56,7 @@ export function PiecesPanel() {
     setMsg({ t: 'Added ' + names(added.map(x => x.id), [...SETS, ...ANIMS]) + '.' });
   };
   return <>
+    <label className="cbx"><input type="checkbox" checked={S.cfg.pieceTint} onChange={e => setPieceTint(e.target.checked)} /> Tint to mood (Cburnett to Pixel; your own sets keep their colours)</label>
     <Field>
       <FieldLabel>Piece set</FieldLabel>
       <div className="choices" role="group" aria-label="Piece set">
