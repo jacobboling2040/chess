@@ -5,7 +5,7 @@
 
 export const GLYPHS: Record<string, string> = {
   flake: '*+·', ember: "^'°", firefly: '*+', soul: '°*', flame: '^*', plank: '°+·', bubble: 'oO°', wisp: '~≈-', dust: ".,'~", leaf: ",'\"",
-  pollen: '·*', mote: "·'", spark: "'`+×", streak: '-/_', sand: '-_', drip: "'`", splash: '.:', silt: '.,', current: '≈~', heat: '~',
+  pollen: '·*', mote: "·'", spark: "'`+×", streak: '-/_', sand: '-_', drip: "'`", strike: '/\\|-#=*+', splash: '.:', silt: '.,', current: '≈~', heat: '~',
 };
 /** every distinct glyph, in the order of the glyph sheet fx.ts draws */
 export const ALL_GLYPHS: readonly string[] = [...new Set(Object.values(GLYPHS).join(''))];
@@ -35,6 +35,8 @@ export interface ParticleKind {
   /** born on a ring this many squares around a burst's point, moving outward. Particles draw under the pieces, so debris
       from a capture must start outside the piece standing there (about 0.83 of a square) or it is hidden */
   radial?: number;
+  /** fades in over the first 10% of its life, holds, and fades out over the last 40% (settled debris), instead of rising and falling */
+  hold?: boolean;
   /** when it dies, n of this kind (a KINDS id) are born where it was */
   then?: { kind: string; n: number };
 }
@@ -80,6 +82,14 @@ export const KINDS = {
   wispDebris: { glyphs: 'wisp', colors: ['gl', 'ink'], life: [.7, 1.5], size: [.36, .5], alpha: .6, speed: [.4, 1.1], dir: 0, spread: .35, gravity: -.25, drag: .8, wobble: .12, wind: .2, lit: true, radial: .4 },
   sandDebris: { glyphs: 'dust', colors: ['gl', '#f0d8a8'], life: [.7, 1.5], size: [.36, .46], alpha: .65, speed: [.5, 1.3], dir: 0, spread: .35, gravity: .5, drag: .8, wobble: .04, wind: .2, lit: true, radial: .4 },
   bubbleDebris: { glyphs: 'bubble', colors: ['ink', 'gl'], life: [.7, 1.5], size: [.32, .48], alpha: .65, speed: [.4, 1.1], dir: 0, spread: .35, gravity: -.6, drag: .8, wobble: .15, wind: .2, lit: true, radial: .4 },
+  // a strike (strikes.ts): one glyph placed on a path that lights up in order; air.place picks the exact character
+  strike: { glyphs: 'strike', colors: ['lw'], life: [.3, .3], size: [.4, .46], alpha: .95, speed: [0, 0], dir: 0, spread: 0, gravity: 0, drag: 0, wobble: 0, light: .5 },
+  // a third of a capture's debris comes to rest on the floor, glows faintly, then goes its mood's way (sinks, rises, melts)
+  emberSettle: { glyphs: 'ember', colors: ['lw', 'lb', '#ffd9a0'], life: [2, 3.5], size: [.32, .42], alpha: .75, speed: [.5, 1.3], dir: 0, spread: .35, gravity: 0, drag: .97, wobble: .02, lit: true, light: .3, radial: .4, hold: true, flicker: .3 },
+  wispSettle: { glyphs: 'wisp', colors: ['gl', 'ink'], life: [2, 3.5], size: [.32, .44], alpha: .6, speed: [.4, 1.1], dir: 0, spread: .35, gravity: .05, drag: .97, wobble: .05, lit: true, radial: .4, hold: true },
+  flakeSettle: { glyphs: 'flake', colors: ['ink', 'gl'], life: [2, 3.5], size: [.3, .42], alpha: .7, speed: [.5, 1.3], dir: 0, spread: .35, gravity: 0, drag: .97, wobble: 0, lit: true, radial: .4, hold: true },
+  sandSettle: { glyphs: 'dust', colors: ['gl', '#f0d8a8'], life: [2, 3.5], size: [.3, .42], alpha: .65, speed: [.5, 1.3], dir: 0, spread: .35, gravity: 0, drag: .97, wobble: 0, lit: true, radial: .4, hold: true },
+  bubbleSettle: { glyphs: 'bubble', colors: ['ink', 'gl'], life: [2, 3.5], size: [.3, .44], alpha: .65, speed: [.4, 1.1], dir: 0, spread: .35, gravity: -.08, drag: .97, wobble: .1, lit: true, radial: .4, hold: true },
 } as const satisfies Record<string, ParticleKind>;
 export type KindId = keyof typeof KINDS;
 
@@ -89,21 +99,21 @@ export interface MoodMix {
   kinds: { kind: KindId; w: number; tier: 'core' | 'extra' }[];
   wind: { dir: number; base: number; gusts: number };
   n: { lively: number; gentle: number; lite: number };
-  /** the kind a captured piece breaks into (moments.ts) */
-  debris: KindId;
+  /** the kind a captured piece breaks into (moments.ts), and the kind the share of it that comes to rest uses */
+  debris: KindId; settle: KindId;
 }
 const N = { lively: 40, gentle: 20, lite: 12 };
 
 export const MOODS = {
   forest: { kinds: [{ kind: 'ember', w: 1, tier: 'core' }, { kind: 'firefly', w: .8, tier: 'core' }, { kind: 'leaf', w: .7, tier: 'extra' }, { kind: 'pollen', w: .6, tier: 'extra' }],
-    wind: { dir: 0, base: .15, gusts: .3 }, n: N, debris: 'emberDebris' },
+    wind: { dir: 0, base: .15, gusts: .3 }, n: N, debris: 'emberDebris', settle: 'emberSettle' },
   crypt: { kinds: [{ kind: 'wisp', w: 1, tier: 'core' }, { kind: 'dust', w: .8, tier: 'core' }, { kind: 'soulspark', w: .12, tier: 'extra' }, { kind: 'drip', w: .35, tier: 'extra' }, { kind: 'candle', w: .25, tier: 'extra' }],
-    wind: { dir: 0, base: 0, gusts: 0 }, n: N, debris: 'wispDebris' },
+    wind: { dir: 0, base: 0, gusts: 0 }, n: N, debris: 'wispDebris', settle: 'wispSettle' },
   snowfield: { kinds: [{ kind: 'snow', w: 1, tier: 'core' }, { kind: 'streak', w: .6, tier: 'extra' }],
-    wind: { dir: .35, base: .5, gusts: .7 }, n: N, debris: 'flakeDebris' },
+    wind: { dir: .35, base: .5, gusts: .7 }, n: N, debris: 'flakeDebris', settle: 'flakeSettle' },
   desert: { kinds: [{ kind: 'grit', w: 1, tier: 'core' }, { kind: 'sand', w: .5, tier: 'extra' }, { kind: 'heat', w: .5, tier: 'extra' }, { kind: 'windember', w: .08, tier: 'extra' }],
-    wind: { dir: .15, base: .6, gusts: .8 }, n: N, debris: 'sandDebris' },
+    wind: { dir: .15, base: .6, gusts: .8 }, n: N, debris: 'sandDebris', settle: 'sandSettle' },
   sunken: { kinds: [{ kind: 'bubble', w: 1, tier: 'core' }, { kind: 'plankton', w: .8, tier: 'core' }, { kind: 'silt', w: .6, tier: 'extra' }, { kind: 'current', w: .4, tier: 'extra' }],
-    wind: { dir: .4, base: .08, gusts: .1 }, n: N, debris: 'bubbleDebris' },
+    wind: { dir: .4, base: .08, gusts: .1 }, n: N, debris: 'bubbleDebris', settle: 'bubbleSettle' },
 } as const satisfies Record<string, MoodMix>;
 export type MoodId = keyof typeof MOODS;

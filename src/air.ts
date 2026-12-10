@@ -44,7 +44,12 @@ export interface Air {
   alpha(p: AirParticle, t: number): number;
   /** the screen cells lit by glowing particles, with the colour token and strength (0.3..1) of the strongest one in each */
   glows(t: number): { c: number; r: number; col: string; k: number }[];
-  burst(kind: KindId, x: number, y: number, n: number, col?: string): void;
+  /** vk scales the kind's launch speed (a bigger capture throws its debris farther); life, in seconds, replaces the kind's own:
+      each particle lives 45-100% of it (settled debris lingers longer after a bigger capture) */
+  burst(kind: KindId, x: number, y: number, n: number, col?: string, vk?: number, life?: number): void;
+  /** one particle of a kind showing exactly ch, at a point, that appears after delay ms, lives life ms and moves at vx, vy
+      squares per second (a strike's glyphs, strikes.ts) */
+  place(kind: KindId, ch: string, x: number, y: number, o: { delay: number; life: number; vx?: number; vy?: number; col?: string; alpha?: number }): void;
   /** 1 is normal; lower slows, dims and stops new particles; ms eases there */
   calm(level: number, ms?: number): void;
   /** a push through the air from a point, dir in radians (0 is right), strength in squares per second, fading over ms */
@@ -72,17 +77,18 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
   const mix = () => MOODS[mood];
   const gustNow = () => gustLife ? Math.sin(Math.PI * gustAge / gustLife) * (mix().wind.gusts) : 0;
 
-  function spawn(id: KindId, x: number, y: number, ambient: boolean, col?: string) {
+  function spawn(id: KindId, x: number, y: number, ambient: boolean, col?: string, vk = 1, life?: number) {
     if (particles.length >= cap()) return;
     const k: ParticleKind = KINDS[id], chars = GLYPHS[k.glyphs] ?? '·';
     // a radial kind is born on a ring around the point and heads outward (capture debris clears the piece standing there)
     const ring = k.radial ? rnd(0, Math.PI * 2) : 0;
     if (k.radial) { x += Math.cos(ring) * k.radial; y += Math.sin(ring) * k.radial; }
-    const ch = ALL_GLYPHS.indexOf(chars[Math.floor(rand() * chars.length)]!), dir = (k.radial ? ring : k.dir) + rnd(-k.spread, k.spread), v = rnd(k.speed[0], k.speed[1]);
-    const p: AirParticle = { kind: id, ch: Math.max(0, ch), x, y, vx: Math.cos(dir) * v, vy: Math.sin(dir) * v, age: 0, life: rnd(k.life[0], k.life[1]),
+    const ch = ALL_GLYPHS.indexOf(chars[Math.floor(rand() * chars.length)]!), dir = (k.radial ? ring : k.dir) + rnd(-k.spread, k.spread), v = rnd(k.speed[0], k.speed[1]) * vk;
+    const p: AirParticle = { kind: id, ch: Math.max(0, ch), x, y, vx: Math.cos(dir) * v, vy: Math.sin(dir) * v, age: 0, life: life ? life * rnd(.45, 1) : rnd(k.life[0], k.life[1]),
       size: rnd(k.size[0], k.size[1]), a: k.alpha, col: col ?? k.colors[Math.floor(rand() * k.colors.length)]!, w: rnd(0, 6.28), ph: rand() };
     if (!ambient) own.add(p);
     particles.push(p); born.push(p);
+    return p;
   }
 
   /** the kind to bring in next: core kinds always, extras only when Lively, gust-only kinds only while a gust blows */
@@ -100,7 +106,10 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
     return opts.find(x => r <= x.w)?.kind ?? opts[opts.length - 1]?.kind ?? null;
   }
 
-  const fade = (p: AirParticle) => Math.sin(Math.PI * Math.min(1, p.age / p.life));
+  const fade = (p: AirParticle) => {
+    const x = Math.min(1, p.age / p.life);
+    return (KINDS[p.kind] as ParticleKind).hold ? Math.min(1, x / .1, (1 - x) / .4) : Math.sin(Math.PI * x);
+  };
   /** 0..1: how much a blinking or flickering kind shines right now */
   function shine(p: AirParticle, t: number) {
     const k: ParticleKind = KINDS[p.kind];
@@ -147,6 +156,7 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
           if (k.then) for (let i = 0; i < k.then.n; i++) if (Object.hasOwn(KINDS, k.then.kind)) spawn(k.then.kind as KindId, p.x, p.y, false);
           continue;
         }
+        if (p.age < 0) { keep.push(p); continue; }   // placed with a delay: not here yet
         p.vy += k.gravity * mv; const d = Math.pow(1 - k.drag, mv); p.vx *= d; p.vy *= d;
         const wf = k.wind ?? 0;
         let px = p.vx + Math.sin(t * 1.7 + p.w) * k.wobble + wx * wf, py = p.vy + wy * wf;
@@ -161,6 +171,7 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
       particles.length = 0; particles.push(...keep);
     },
     alpha(p, t) {
+      if (p.age < 0) return 0;
       const k: ParticleKind = KINDS[p.kind];
       const c = Math.floor(p.x), r = Math.floor(p.y), light = k.lit ? .35 + .65 * (c < 0 || c > 7 || r < 0 || r > 7 ? 0 : lit(c, r)) : 1;
       return p.a * fade(p) * shine(p, t) * light * Math.sqrt(calm);
@@ -177,9 +188,16 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
       }
       return [...best.values()];
     },
-    burst(kind, x, y, n, col) {
+    burst(kind, x, y, n, col, vk, life) {
       if (!Object.hasOwn(KINDS, kind)) return;
-      for (let i = 0; i < n; i++) spawn(kind, x, y, false, col);
+      for (let i = 0; i < n; i++) spawn(kind, x, y, false, col, vk, life);
+    },
+    place(kind, ch, x, y, o) {
+      if (!Object.hasOwn(KINDS, kind)) return;
+      const p = spawn(kind, x, y, false, o.col); if (!p) return;
+      p.ch = Math.max(0, ALL_GLYPHS.indexOf(ch)); p.vx = o.vx ?? 0; p.vy = o.vy ?? 0;
+      p.age = -o.delay / 1000; p.life = o.life / 1000; p.w = 0;
+      if (o.alpha !== undefined) p.a *= o.alpha;
     },
     calm(level, ms = 0) {
       calmTo = Math.max(0, Math.min(1, level));
