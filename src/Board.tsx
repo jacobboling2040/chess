@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Color, Move, PieceSymbol, Square } from 'chess.js';
 import { FILES, S, addPremove, boardMounted, canMove, checkCol, checkOf, checkSparks, clearMarks, clearPremoves, curSet, dom, emit, evalTitle, fxBurst, fxHost, fxLit, goto, groundTier, lightNow, pieceLight, mo, plateName, plateStat, posAt, prePieces, premoveSide, render, selTargets, setDragging, setDrop, clearDrop, side, sqEl, sqName, toggleMark, tryMove, type MarkColor } from './store';
+import { Clock } from './Lichess';
 import { pieceChar, pieceEl } from './packs';
 import { Plan } from './Plan';
 
@@ -176,6 +177,7 @@ function Plate({ c, hist, toMove }: { c: Color; hist: Move[]; toMove: Color }) {
     <div className={'plate' + (!S.over && toMove === c ? ' turn' : '')} data-c={c} aria-label={label}>
       <span className="pdot" /><span className="pname">{name}</span><span className="pstat">{plateStat(c, toMove)}</span>
       <span className="pcaps">{caps.map((t, i) => <Piece key={i} c={o} t={t} />)}</span><span className="padv">{adv > 0 ? '+' + adv : ''}</span>
+      {S.mode === 'lichess' && <Clock c={c} />}
     </div>
   );
 }

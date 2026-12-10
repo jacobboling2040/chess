@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
-import { TIME_CHOICES, resultOf } from './lichess';
+import type { Color } from 'chess.js';
+import { TIME_CHOICES, clockMs, fmtClock, resultOf } from './lichess';
 import { SureButton } from './Online';
 import { S, isTimeChoice, liAbort, liCancel, liClaim, liConnect, liDisconnect, liDraw, liLive, liPlay, liPlayAgain, liResign, liSetRated, liSetTime, mmss, resultText } from './store';
 
@@ -30,6 +31,13 @@ export function LichessNewGame() {
 function useTick(ms: number, on: boolean) {
   const [, set] = useState(0);
   useEffect(() => { if (!on) return; const t = setInterval(() => set(n => n + 1), ms); return () => clearInterval(t); }, [ms, on]);
+}
+
+/** A player's time, on their plate. */
+export function Clock({ c }: { c: Color }) {
+  useTick(100, liLive());
+  const s = li.state;
+  return s ? <span className="pclock">{fmtClock(clockMs(s, c, li.stateAt, Date.now()))}</span> : null;
 }
 
 function Buttons() {

@@ -89,6 +89,7 @@ export function startFake(port = 8765) {
     'pair-on-cancel': () => { flags.pairOnCancel = true; },   // an opponent takes the seek as it is withdrawn
     black: () => { flags.black = true; },
     deny: () => { flags.deny = true; },
+    clock: url => { game.wtime = Number(url.searchParams.get('w') ?? game.wtime); game.btime = Number(url.searchParams.get('b') ?? game.btime); game.at = Date.now(); write(games, state()); },
     moves: url => { game.moves = (url.searchParams.get('m') ?? '').split(' ').filter(Boolean); game.at = Date.now(); write(games, state()); },
   };
 
