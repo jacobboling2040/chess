@@ -9,6 +9,7 @@ import { LEVELS, level, levelLabel } from './levels';
 import { THEMES, THEME_VARS, TIERS, buildGround } from './themes';
 import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, defaultFlag, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
+import * as lc from './lichess';
 import * as packs from './packs';
 import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
@@ -70,6 +71,10 @@ interface Net {
   osec: OnlineSection;
 }
 
+interface Lichess {
+  me: lc.Session | null; time: lc.TimeChoice; rated: boolean; msg: string;
+}
+
 export type View = 'main' | 'settings' | 'issues';
 export const S = {
   game: new Chess(),
@@ -97,6 +102,7 @@ export const S = {
     rating: null, ratingLoaded: false, gid: null, ref: null, game: null, my: null, unsubG: null, first: false, applying: false, busy: false,
     queue: null, qList: [], qUnsub: null, qTimer: 0, tick: 0, all: [], board: [], rated: {}, saved: null, osec: 'games',
   } as Net,
+  li: { me: lc.session(), time: '10+0', rated: false, msg: '' } as Lichess,
 };
 const net = S.net;
 
@@ -788,6 +794,43 @@ setInterval(() => {
 }, 15000);
 window.addEventListener('pagehide', () => { if (net.queue && net.db) net.db.doc('queue/' + net.uid).delete().catch(() => {}); });
 
+/* ---------- Lichess: games against Lichess players, beside our own online play (the wire side is lichess.ts) ---------- */
+const li = S.li;
+// build-time only (for the local fake): a URL parameter here would let a link send the token anywhere
+lc.useHost(import.meta.env.VITE_LICHESS_HOST as string | undefined);
+export const isTimeChoice = (v: unknown): v is lc.TimeChoice => (lc.TIME_CHOICES as readonly unknown[]).includes(v);
+try {
+  const s = JSON.parse(localStorage.getItem('sf-chess-li') ?? '{}') as { time?: unknown; rated?: unknown };
+  if (isTimeChoice(s.time)) li.time = s.time;
+  li.rated = s.rated === true;
+} catch { /* defaults */ }
+const liSave = () => { try { localStorage.setItem('sf-chess-li', JSON.stringify({ time: li.time, rated: li.rated })); } catch { /* storage blocked */ } };
+export function liSetTime(t: lc.TimeChoice) { li.time = t; liSave(); emit(); }
+export function liSetRated(v: boolean) { li.rated = v; liSave(); emit(); }
+const liMsg = (t: string) => { li.msg = t; emit(); };
+export function liConnect() {
+  // signing in leaves the page, which would lose an unfinished game
+  guard('lichess', () => {
+    liMsg('');
+    lc.beginSignIn().catch(() => liMsg('Could not open Lichess. Check that this browser allows site storage.'));
+  });
+}
+export function liDisconnect() {
+  lc.disconnect()
+    .then(() => { li.msg = ''; }, (e: unknown) => {
+      li.msg = e instanceof lc.LiError && e.status === 401 ? '' : 'Lichess could not be reached. Remove access at lichess.org/account/oauth/token.';
+    })
+    .finally(() => { li.me = lc.session(); emit(); });
+}
+/** Back from lichess.org: finish signing in and reopen the pane the player left from. */
+async function liBoot() {
+  const r = await lc.finishSignIn();
+  if (r === 'none') return;
+  li.me = lc.session();
+  li.msg = r === 'ok' ? '' : r === 'denied' ? "Lichess wasn't connected." : 'Could not connect to Lichess. Try again.';
+  openNew('online');
+}
+
 /* ---------- dialogs: promotion and game over share one dialog; its close parts carry the choice ---------- */
 function openDlg(d: Dlg) { S.dlg = d; S.dlgOpen = true; emit(); }
 function closeDlg() { if (S.dlgOpen) { S.dlgOpen = false; S.pendingPromo = null; } }
@@ -1188,6 +1231,7 @@ export function ngSetMode(m: Mode) {
 let ngPrepAt = 0;
 function prepNew(m?: Mode) {
   S.ng = { mode: m ?? S.mode, side: S.choice, lvl: S.lvl, delay: S.cfg.sfDelay, flip: S.autoFlip, sure: '', warn: '' };
+  li.me = lc.session();   // it may have been connected or removed in another tab
   if (S.ng.mode === 'online') void netInit();
 }
 /* open from code (palette, N key). The board and menu buttons use DialogTrigger instead, which is what
@@ -1376,3 +1420,4 @@ export function cmdCrumb() {
 }
 
 setMode(S.mode, true);
+void liBoot();
