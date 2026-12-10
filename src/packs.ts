@@ -38,23 +38,9 @@ export interface AnimStyle extends Partial<Record<PartName, Part | null>> {
 const GLYPH: Record<PieceSymbol, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 export const glyph = (t: PieceSymbol) => GLYPH[t] + '︎';
 
-/* 12×12 pixel silhouettes for the Pixel set */
-const PIX: Record<PieceSymbol, string[]> = {
-  k: ['.....##.....', '....####....', '.....##.....', '...######...', '..###..###..', '..########..', '...######...', '....####....', '....####....', '...######...', '..########..', '............'],
-  q: ['............', '.#...##...#.', '.##..##..##.', '.##########.', '..########..', '...######...', '....####....', '....####....', '...######...', '..########..', '..########..', '............'],
-  r: ['............', '..##.##.##..', '..########..', '...######...', '....####....', '....####....', '....####....', '....####....', '...######...', '..########..', '..########..', '............'],
-  b: ['............', '.....##.....', '....##.#....', '....#.##....', '...##.###...', '....####....', '.....##.....', '....####....', '.....##.....', '...######...', '..########..', '............'],
-  n: ['............', '....##.#....', '...######...', '..###.####..', '.#########..', '.####.####..', '......####..', '.....#####..', '....#####...', '...######...', '..########..', '............'],
-  p: ['............', '............', '.....##.....', '....####....', '....####....', '.....##.....', '....####....', '.....##.....', '....####....', '...######...', '..########..', '............'],
-};
-const pixSvg = (rows: string[]) => 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" shape-rendering="crispEdges"><path d="' +
-  rows.map((row, y) => [...row].map((ch, x) => ch === '#' ? 'M' + x + ' ' + y + 'h1v1h-1z' : '').join('')).join('') + '"/></svg>');
-
 export const SETS: PieceSet[] = [
   { id: 'glyph', name: 'Glyphs', kind: 'glyph', scale: 1, builtin: true },
   { id: 'letters', name: 'Letters', kind: 'text', chars: { k: 'K', q: 'Q', r: 'R', b: 'B', n: 'N', p: 'P' }, font: 'var(--fh)', scale: .72, builtin: true },
-  { id: 'pixel', name: 'Pixel', kind: 'image', tint: true, scale: .95, builtin: true, img: Object.fromEntries(KEYS.map(k => [k, pixSvg(PIX[k[1] as PieceSymbol])])) as Record<PieceKey, string> },
 ];
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
