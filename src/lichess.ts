@@ -60,6 +60,11 @@ export function clockMs(s: LiState, c: Color, receivedAt: number, now: number): 
   return Math.max(0, (c === 'w' ? s.wtime : s.btime) - (running ? now - receivedAt : 0));
 }
 
+/** When the countdown for `next` began. A draw offer or a reconnect can repeat the times from the last move: counting
+    from now would hand back the time already spent. */
+export const clockSince = (prev: LiState | null, since: number, next: LiState, now: number): number =>
+  prev && prev.moves === next.moves && prev.wtime === next.wtime && prev.btime === next.btime ? since : now;
+
 export function fmtClock(ms: number): string {
   const s = Math.floor(ms / 1000), two = (n: number) => String(n).padStart(2, '0');
   if (ms < 10000) return '0:0' + s + '.' + Math.floor(ms / 100) % 10;

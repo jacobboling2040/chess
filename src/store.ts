@@ -927,12 +927,14 @@ function liSeek(gen: number) {
       if (!wanted()) return;
       if (g) liOpen(g); else liEndSearch('No opponent found.');
     }, 3000);
-  }, (e: unknown) => { if (wanted()) liEndSearch(liErrText(e, 'Could not search on Lichess.')); });
+  }, (e: unknown) => { if (wanted()) liSearchBroke(e, 'Could not search on Lichess.'); });
 }
 function liEndSearch(msg: string) {
   liGen++; liSeekCtl?.abort(); liEvents?.abort();
   li.search = null; li.msg = msg; render();
 }
+/** The search broke rather than being withdrawn: someone may have taken it meanwhile (a phone that slept, say). */
+function liSearchBroke(e: unknown, msg: string) { liEndSearch(liErrText(e, msg)); if (!liSignedOut(e)) liLate(); }
 export function liCancel() { if (!li.search) return; liEndSearch(''); liLate(); }
 
 /** The account's event stream: game starts while searching, and the rating change when a game finishes. */
@@ -941,10 +943,10 @@ function liListen(onOpen?: () => void) {
   const ctl = liEvents = new AbortController();
   lc.eventStream({ signal: ctl.signal, onOpen, onEvent: liEvent }).then(
     // Lichess keeps one of these per account and closes the older one, so don't fight another tab for it
-    () => { if (!ctl.signal.aborted && li.search) liEndSearch('Search stopped: this account is searching somewhere else.'); },
+    () => { if (!ctl.signal.aborted && li.search) liSearchBroke(null, 'Search stopped: this account is searching somewhere else.'); },
     (e: unknown) => {
       if (ctl.signal.aborted) return;
-      if (li.search) liEndSearch(liErrText(e, 'Lost the connection to Lichess.'));
+      if (li.search) liSearchBroke(e, 'Lost the connection to Lichess.');
       else if (!liSignedOut(e)) setTimeout(() => { if (liEvents === ctl && liLive()) liListen(); }, 8000);
     });
 }
@@ -1001,7 +1003,8 @@ function liGameEvent(e: lc.LiGameEvent) {
 function liApply(s: lc.LiState) {
   const theirs = (x: lc.LiState | null) => !!(li.my === 'w' ? x?.btakeback : x?.wtakeback);
   const asked = theirs(s) && !theirs(li.state);
-  li.state = s; li.stateAt = Date.now();
+  li.stateAt = lc.clockSince(li.state, li.stateAt, s, Date.now());
+  li.state = s;
   if (asked) liAct(lc.declineTakeback);   // take back stays off here: say no, once per request
   liSync(s);
 }

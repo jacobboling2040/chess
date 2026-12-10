@@ -1,7 +1,7 @@
 // Checks for src/lichess.ts. Run: node --test scripts/lichess.test.mjs (Node 26 loads the .ts file directly)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockMs, eventStream, fmtClock, gameStream, playable, playing, replay, resign, resultOf, seek, seekBody, session, useHost } from '../src/lichess.ts';
+import { clockMs, clockSince, eventStream, fmtClock, gameStream, playable, playing, replay, resign, resultOf, seek, seekBody, session, useHost } from '../src/lichess.ts';
 import { startFake } from './fake-lichess.mjs';
 
 const store = new Map();
@@ -38,6 +38,13 @@ test('clocks run only after both sides have moved and while the game is on', () 
   assert.equal(clockMs({ ...s, moves: 'e2e4' }, 'b', 1000, 6000), 600000);
   assert.equal(clockMs({ ...s, status: 'resign' }, 'w', 1000, 6000), 600000);
   assert.equal(clockMs({ ...s, wtime: 2000 }, 'w', 1000, 60000), 0);
+});
+test('a state that repeats the same times keeps the countdown going', () => {
+  const s = { moves: 'e2e4 e7e5', wtime: 600000, btime: 600000, status: 'started' };
+  assert.equal(clockSince(null, 0, s, 5000), 5000);
+  assert.equal(clockSince(s, 5000, { ...s, bdraw: true }, 9000), 5000);   // a draw offer, or the same game after a reconnect
+  assert.equal(clockSince(s, 5000, { ...s, wtime: 596000 }, 9000), 9000);
+  assert.equal(clockSince(s, 5000, { ...s, moves: s.moves + ' g1f3' }, 9000), 9000);
 });
 test('fmtClock', () => {
   assert.deepEqual([600000, 61000, 10000, 9400, 0, 3723000].map(fmtClock), ['10:00', '1:01', '0:10', '0:09.4', '0:00.0', '1:02:03']);
