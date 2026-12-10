@@ -39,6 +39,31 @@ The open issues point the same way: bigger, more playful, and specific to the pi
 - **Left out:** #5 (a 5% chance that a king surrenders) isn't in this design.
 - **Delivery:** PR 1 ships as it is. This work comes after it.
 
+## Revisions after the concept lab (2026-12-09)
+
+The owner tried every concept on the real board in the concept lab (`src/prototype-lab.ts`, on the `moment-alive-concepts` branch). The strikes, beats, checkmate and end card all looked great. These changes win over anything below that disagrees:
+
+- **The board moves and tilts more (bold).** It replaces the small sideways shake.
+  - **Tip:** the board tips in 3D, pressing down where the hit lands, then springs back with one or two wobbles. The tip is 2.5° at size 2, 3.5° at 3, 5° at 4, 6.5° at 5 and 9° on checkmate, over about 0.6–0.9 s.
+  - **Recoil:** the board shoves along the attack direction and springs back: 4, 6, 9 and 12 px by size, and 15 px on checkmate.
+  - **Where it runs:** both are added on top of the board's own lean toward the pointer, and neither runs while a piece is being dragged.
+  - **Plain moves:** a plain move tips the board about 1° where the piece lands.
+- **The taken piece shatters.** The style's capture fade made the taken piece flicker out, and the owner didn't like it.
+  - The taken piece stays put until the attacker lands.
+  - It then breaks into about 7 wedge-shaped chips of itself. The chips fly out along their wedges, pushed on by the attack, tumble, drop and fade in about 0.5–0.7 s, along with the mood's debris.
+  - **Snipe:** the target shatters when the tracer hits.
+- **Pieces move their own way.** The plain slide was boring.
+  - A new default animation style moves each piece by type:
+    - **Pawn:** a small step up and a squash on landing.
+    - **Knight:** a hop in an arc that leans into the jump, with a squash and rebound on landing.
+    - **Bishop:** a smooth glide that leans with the move.
+    - **Rook:** a wind-up back, a heavy shove, a small overshoot and a thud.
+    - **Queen:** a fast sweep that grows a little and overshoots.
+    - **King:** a slow walk with two small bobs.
+  - **No capture part:** the style has none, because the shatter replaces it.
+  - **Other styles:** Slide, Hop, Snap, Blink and custom styles stay pickable in **Settings**.
+- **Settled in the lab:** the plain-move trail, the strikes, the snipe, the settle and the checkmate stay as designed.
+
 ## Size: the bigger of the two
 
 Every capture gets a **size** from 2 to 5:
@@ -58,8 +83,10 @@ rank:  pawn 2   knight 3   bishop 3   rook 4   queen 5   king 5
 |---|---|---|---|---|---|
 | 2 | 12 | about 1 square | 2 s | 2 rings | flinch |
 | 3 | 16 | about 1.5 squares | 2.5 s | 2 rings | flinch |
-| 4 | 22 | about 2 squares | 3 s | 3 rings | flinch and a 2 px shake |
-| 5 | 28 | about 2.5 squares | 3.5 s | a surge of 4 rings, and a gust | flinch and a 3 px shake |
+| 4 | 22 | about 2 squares | 3 s | 3 rings | flinch, board tip 5° and recoil 9 px |
+| 5 | 28 | about 2.5 squares | 3.5 s | a surge of 4 rings, and a gust | flinch, board tip 6.5° and recoil 12 px |
+
+Sizes 2 and 3 also tip the board (2.5° and 3.5°) and recoil it (4 and 6 px). See Revisions above.
 
 These counts are starting guesses to measure on a phone.
 
