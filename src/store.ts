@@ -16,6 +16,8 @@ import type { Db, DocHandle, Snap } from './online-db';
 import type { FlashCell, FxLayer, FxScene } from './fx';
 import { MOODS, type KindId, type MoodId } from './particles';
 import { createBudget, momentOf, planFor, tierOf } from './moments';
+import { strikeGlyphs } from './strikes';
+import { boardHit, flinch, holdVictim, screenDir, type Held, type JoltEnv } from './jolts';
 import { BRIGHT, lightBoard, type Extra, type LightMap, type PieceAt } from './lighting';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
@@ -975,41 +977,69 @@ export function fxGust(from: Square, dir: number, strength: number, ms?: number)
 const NO_FLASH = { end() { /* nothing started */ } };
 export function fxFlash(cells: FlashCell[]): { end(): void } { return fx && !fxLost ? fx.flash(cells) : NO_FLASH; }
 
-/* ---------- moment effects: every live move leaves a trace, a capture breaks the victim into the mood's debris ----------
-   moments.ts decides what each move gets and keeps fast play bounded (newest wins, the small stuff is shed); this plays it,
-   starting when the piece lands, and never holds up the game. */
+/* ---------- moment effects: every live move leaves a trace; a capture is struck, breaks, and the board takes the blow ----------
+   moments.ts decides what each move gets and keeps fast play bounded (newest wins, the small stuff is shed); strikes.ts draws
+   the attacker's strike; jolts.ts moves the board and pieces. This plays it, from when the piece lands (a snipe from when it
+   starts), and never holds up the game. The DOM parts (the shatter, the tip, the flinch) play even when the effects layer
+   isn't running; the glyphs and light need it. */
 const budget = createBudget();
-const running = new Map<number, { timer: number; flashes: { end(): void }[] }>();
-function stopMoment(id: number, all: boolean) {
+interface Running { timers: number[]; ends: { end(): void }[]; held: Held | null }
+const running = new Map<number, Running>();
+function stopMoment(id: number) {
   const r = running.get(id); if (!r) return;
-  // the newest move wins: an older move's light is cut to its end state, and one that hasn't landed yet never starts
-  clearTimeout(r.timer); for (const f of r.flashes) f.end(); r.flashes = [];
-  if (all) running.delete(id);
+  // the newest move wins: an older move's light is cut to its end state, its taken piece goes without shattering, and what
+  // hasn't played yet never starts. Debris already thrown, settled glyphs included, plays out
+  for (const t of r.timers) clearTimeout(t);
+  for (const e of r.ends) e.end();
+  r.held?.drop();
+  running.delete(id);
 }
+const joltEnv = (): JoltEnv => ({ board: dom.board, tilt: dom.tilt, flipped: S.flipped, dragging, sqEl: sq => sqEl(sq) });
+const sqPt = (sq: Square) => ({ f: FILES.indexOf(sq[0]!) + .5, r: Number(sq[1]) - .5 });
 function noteMove(m: Move) {
   const ms = landMs; landMs = 0;
-  if (!fx || fxLost || !mo('momentfx')) return;
+  if (!mo('momentfx')) return;
   const tier = tierOf({ lively: mo('lively'), lite: !S.cfg.hiq }), moment = momentOf(m), plan = planFor(moment, tier);
-  if (!plan.dust && !plan.puff && !plan.debris && !plan.gust && !plan.flashes.length) return;
-  const now = performance.now(), a = budget.admit(moment, tier, now, now + ms + plan.ms);
-  for (const x of a.cut) stopMoment(x.id, false);
-  for (const x of a.drop) stopMoment(x.id, true);
-  if (!a.ok) return;
-  const run = { timer: 0, flashes: [] as { end(): void }[] };
+  const now = performance.now(), t0 = plan.anchor === 'start' ? 0 : ms, a = budget.admit(moment, tier, now, now + t0 + plan.ms);
+  for (const x of [...a.cut, ...a.drop]) stopMoment(x.id);
+  // the taken piece stands until it's hit, then shatters, when the style has no capture part of its own (By piece); a style
+  // that has one keeps its own (animateMove plays it)
+  const held = moment.victim && S.cfg.capfx && !part(curAnim(), 'capture') ? holdVictim(joltEnv(), moment.at, pieceEl(curSet(), other(m.color), moment.victim, 'ghost')) : null;
+  if (!a.ok) { held?.shatter(screenDir(joltEnv(), m.from, moment.at)); return; }
+  const run: Running = { timers: [], ends: [], held };
   running.set(moment.id, run);
-  run.timer = window.setTimeout(() => {
-    setTimeout(() => running.delete(moment.id), plan.ms);
-    if (!fx || fxLost) return;
-    if (plan.dust) fx.burst(plan.dust.sq, 'scuff', plan.dust.n);
-    if (plan.puff) fx.burst(plan.puff.sq, 'puff', plan.puff.n);
-    if (plan.debris) {
-      const air = THEMES[S.theme]!.air, mood = Object.hasOwn(MOODS, air) ? MOODS[air as MoodId] : MOODS.forest;
-      fx.burst(plan.debris.sq, mood.debris, plan.debris.n);
+  const later = (t: number, f: () => void) => { run.timers.push(window.setTimeout(f, t)); };
+  const col = lightCol(moment.color), live = () => fx && !fxLost ? fx : null;
+  const air = THEMES[S.theme]!.air, mood = Object.hasOwn(MOODS, air) ? MOODS[air as MoodId] : MOODS.forest;
+  // a plain move's motes follow the piece along its path
+  if (plan.trail && ms) {
+    const A = sqPt(m.from), B = sqPt(m.to), n = plan.trail.n;
+    for (let i = 1; i <= n; i++) later(ms * i / (n + 1), () => live()?.burst({ f: A.f + (B.f - A.f) * i / (n + 1), r: A.r + (B.r - A.r) * i / (n + 1) }, 'mote', 1, col));
+  }
+  later(t0, () => {
+    const L = live();
+    if (L) {
+      if (plan.dust) L.burst(plan.dust.sq, 'scuff', plan.dust.n);
+      if (plan.puff) L.burst(plan.puff.sq, 'puff', plan.puff.n);
+      if (plan.strike) L.strike(strikeGlyphs(plan.strike.kind, plan.strike.from, plan.strike.to), col);
+      // the floor light only plays where the stepped lighting is on; everything else plays either way
+      if (mo('lighting')) {
+        if (plan.flashes.length) run.ends.push(L.flash(plan.flashes.map(f => ({ ...f, col }))));
+        if (plan.dim) run.ends.push(L.dim(plan.dim.sqs, plan.dim.ms));
+      }
     }
-    // the floor light only plays where the stepped lighting is on; the debris plays either way
-    if (plan.flashes.length && mo('lighting')) { const col = lightCol(moment.color); run.flashes.push(fxFlash(plan.flashes.map(f => ({ ...f, col })))); }
+    if (moment.kind === 'move' && plan.tip) boardHit(joltEnv(), m.to, screenDir(joltEnv(), m.from, m.to), plan.tip, 1);
+  });
+  if (moment.kind === 'capture') later(t0 + plan.beat, () => {
+    const env = joltEnv(), dir = screenDir(env, m.from, moment.at), L = live();
+    run.held?.shatter(dir); run.held = null;
+    if (L && plan.debris) L.burst(plan.debris.sq, mood.debris, plan.debris.n, undefined, plan.debris.vk);
+    if (L && plan.settle) L.burst(plan.settle.sq, mood.settle, plan.settle.n, undefined, plan.debris?.vk, plan.settle.linger);
+    if (plan.flinch) flinch(env, moment.at, [m.to, moment.at], plan.flinch.px);
+    if (plan.tip) boardHit(env, moment.at, dir, plan.tip, moment.size);
     if (plan.gust) fxGust(plan.gust.sq, 0, plan.gust.strength, plan.gust.ms);
-  }, ms);
+  });
+  later(t0 + plan.ms, () => running.delete(moment.id));
 }
 /** Which ramp tier of ground glyphs a square shows (themes.RAMP), and whether it's in cold shade. lm: lightNow(), or null when
     the layer isn't drawing (tier 0, the plain look). */
