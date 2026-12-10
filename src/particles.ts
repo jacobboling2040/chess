@@ -147,7 +147,7 @@ export const MOODS = {
   sunken: { kinds: [{ kind: 'bubble', w: 1, tier: 'core' }, { kind: 'plankton', w: .8, tier: 'core' }, { kind: 'silt', w: .6, tier: 'extra' }, { kind: 'current', w: .4, tier: 'extra' }],
     wind: { dir: .4, base: .08, gusts: .1 }, n: N, debris: 'bubbleDebris', settle: 'bubbleSettle' },
   moonlit: { kinds: [{ kind: 'petal', w: 1, tier: 'core' }, { kind: 'moth', w: .5, tier: 'core' }, { kind: 'moonmote', w: .4, tier: 'extra' }],
-    wind: { dir: .2, base: .12, gusts: .35 }, n: N },
+    wind: { dir: .2, base: .12, gusts: .35 }, n: N, debris: 'petalDebris', settle: 'petalSettle' },
   starfall: { kinds: [{ kind: 'star', w: 1, tier: 'core' }, { kind: 'stardust', w: .7, tier: 'core' }, { kind: 'meteor', w: .15, tier: 'extra' }],
     wind: { dir: .6, base: .03, gusts: .4 }, n: N, debris: 'starDebris', settle: 'starSettle' },
   autumn: { kinds: [{ kind: 'autumnleaf', w: 1, tier: 'core' }, { kind: 'seed', w: .5, tier: 'extra' }, { kind: 'gustleaf', w: .6, tier: 'extra' }],
