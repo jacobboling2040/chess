@@ -1,6 +1,6 @@
 # Play Lichess players
 
-Date: 2026-12-10. Status: waiting for approval.
+Date: 2026-12-10. Status: approved.
 
 ## Why
 
