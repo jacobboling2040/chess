@@ -86,6 +86,7 @@ export function startFake(port = 8765) {
     revoke: () => { flags.revoked = true; },
     'rate-limit': () => { flags.rateLimit = true; },
     'expire-seek': () => { flags.expireSeek = true; },
+    'pair-on-cancel': () => { flags.pairOnCancel = true; },   // an opponent takes the seek as it is withdrawn
     black: () => { flags.black = true; },
     deny: () => { flags.deny = true; },
     moves: url => { game.moves = (url.searchParams.get('m') ?? '').split(' ').filter(Boolean); game.at = Date.now(); write(games, state()); },
@@ -129,7 +130,10 @@ export function startFake(port = 8765) {
       if (path === '/api/board/seek') {
         open(seeks); maxSeeks = Math.max(maxSeeks, seeks.size);
         const t = later(flags.expireSeek ? 300 : 1000, () => { if (!flags.expireSeek) start(new URLSearchParams(body)); res.end(); });
-        res.on('close', () => clearTimeout(t));   // closing the request withdraws the seek
+        res.on('close', () => {   // closing the request withdraws the seek
+          clearTimeout(t);
+          if (flags.pairOnCancel && !res.writableEnded) { flags.pairOnCancel = false; start(new URLSearchParams(body)); }
+        });
         return;
       }
       if (path === '/api/board/game/stream/' + ID && game) {

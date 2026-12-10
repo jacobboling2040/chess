@@ -314,7 +314,7 @@ button.wide{width:100%}
 .modechip .modetxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mdot{width:10px;height:10px;flex:none;background:var(--acc);box-shadow:0 0 8px var(--acc)}
 .corner[data-mode=local] .mdot{background:var(--pw);box-shadow:0 0 8px var(--lw)}
-.corner[data-mode=online] .mdot{background:var(--pb);box-shadow:0 0 8px var(--lb)}
+.corner[data-mode=online] .mdot,.corner[data-mode=lichess] .mdot{background:var(--pb);box-shadow:0 0 8px var(--lb)}
 .corner .iconbtn{background:color-mix(in srgb,var(--panel) 85%,transparent)}
 /* draw mode is for touch screens; with a mouse, right-click draws */
 .corner .drawbtn.on{background:color-mix(in srgb,var(--lw) 22%,var(--panel));color:var(--lw);box-shadow:inset 0 0 0 1px var(--lw),0 0 10px color-mix(in srgb,var(--lw) 40%,transparent)}

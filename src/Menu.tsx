@@ -14,9 +14,10 @@ import { cmdCtl, menuCtl, newCtl, tipCtl } from './controllers';
 import { OnlineGame, OnlinePanel } from './Online';
 import { AnimPicker, PiecesPanel } from './Packs';
 import {
-  S, act, applyPreset, colOf, copyPgn, curPreset, emit, goto, hintOff, isMac, modeLabel, resetAll, resetColors, save, setAmt, setColor,
+  S, act, applyPreset, colOf, copyPgn, curPreset, emit, goto, hintOff, isMac, modeLabel, resetAll, remote, resetColors, save, setAmt, setColor,
   setFlag, setMenu, showView, statusText, undoOff, pickMood,
 } from './store';
+import { LichessGame } from './Lichess';
 import { IssuesView } from './Issues';
 import { BackIcon, ChevronRight, CloseIcon, FirstIcon, GearIcon, HintIcon, IssueIcon, LastIcon, NextIcon, PlusIcon, PrevIcon, UndoIcon } from './icons';
 
@@ -54,7 +55,7 @@ function NavButton({ tip, label, off, onPress, children }: { tip: string; label:
 }
 
 function MainView() {
-  const full = S.game.history(), n = S.viewPly ?? full.length, online = S.mode === 'online';
+  const full = S.game.history(), n = S.viewPly ?? full.length, online = S.mode === 'online', away = remote();
   return (
     <div className="view">
       <div className="sheethead">
@@ -80,10 +81,11 @@ function MainView() {
 
       <div className="acts">
         <DialogTrigger controller={newCtl}><PlusIcon />New game</DialogTrigger>
-        {!online && <button disabled={undoOff()} onClick={act.undo}><UndoIcon />Take back</button>}
-        {!online && <button disabled={hintOff()} onClick={act.hint}><HintIcon />Hint</button>}
+        {!away && <button disabled={undoOff()} onClick={act.undo}><UndoIcon />Take back</button>}
+        {!away && <button disabled={hintOff()} onClick={act.hint}><HintIcon />Hint</button>}
       </div>
       {online && <OnlineGame />}
+      {S.mode === 'lichess' && <LichessGame />}
 
       <Tabs value={S.tab} onValueChange={v => { if (v) { S.tab = v; emit(); } }}>
         <TabsList aria-label="Panel">
