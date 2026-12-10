@@ -100,20 +100,36 @@ export function session(): Session | null {
 }
 function forget() { try { localStorage.removeItem(SESSION); } catch { /* storage blocked */ } }
 
+/** `what`, `why` and `until` are filled for "too many requests": what was refused, in Lichess's words, and when to try again. */
 export class LiError extends Error {
-  status: number;
-  constructor(status: number) { super('Lichess answered ' + status); this.status = status; }
+  status: number; what: string; why: string; until: number;
+  constructor(status: number, what = '', why = '', until = 0) {
+    super('Lichess answered ' + status); this.status = status; this.what = what; this.why = why; this.until = until;
+  }
+}
+export const limitText = (e: LiError, now: number): string =>
+  'Lichess refused ' + e.what + ' (too many requests). Try again in ' + Math.max(1, Math.ceil((e.until - now) / 1000)) + ' seconds.'
+  + (e.why ? ' Lichess said: “' + e.why + '”' : '');
+
+const asked = (path: string) =>
+  path === '/api/board/seek' ? 'the search' : path === '/api/stream/event' ? 'the wait for an opponent'
+  : path === '/api/account/playing' ? 'the check for games in progress' : path.startsWith('/api/board/game/stream/') ? 'the game connection'
+  : path.startsWith('/api/board/game/') ? 'your game action' : 'the sign-in';
+async function reason(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '');
+  try { const { error } = JSON.parse(text) as { error?: unknown }; return typeof error === 'string' ? error : ''; }
+  catch { return text.startsWith('<') ? '' : text.trim().slice(0, 200); }   // a web page says nothing useful
 }
 
-let waitUntil = 0;
+let limited: LiError | null = null;
 async function send(path: string, init: RequestInit): Promise<Response> {
-  if (Date.now() < waitUntil) throw new LiError(429);   // Lichess asks for a full minute of quiet
+  if (limited && Date.now() < limited.until) throw limited;   // Lichess asks for a full minute of quiet
   const token = session()?.token, headers = new Headers(init.headers);
   if (token) headers.set('Authorization', 'Bearer ' + token);
   const res = await fetch(host + path, { ...init, headers });
   if (res.ok) return res;
+  if (res.status === 429) throw limited = new LiError(429, asked(path), await reason(res), Date.now() + 60000);
   void res.body?.cancel();
-  if (res.status === 429) waitUntil = Date.now() + 60000;
   if (res.status === 401 && session()?.token === token) forget();   // revoked on lichess.org
   throw new LiError(res.status);
 }

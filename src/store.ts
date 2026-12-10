@@ -864,7 +864,7 @@ const ratingText = (n: number | null) => n === null ? '' : ' · rating ' + (n >=
 function liErrText(e: unknown, fallback: string) {
   if (!(e instanceof lc.LiError)) return fallback;
   if (e.status === 401) { li.me = lc.session(); return 'Lichess disconnected. Connect again.'; }
-  return e.status === 429 ? 'Lichess asks us to wait a minute. Try again then.' : fallback;
+  return e.status === 429 ? lc.limitText(e, Date.now()) : fallback;
 }
 const liSignedOut = (e: unknown) => e instanceof lc.LiError && e.status === 401;
 

@@ -1,7 +1,7 @@
 // Checks for src/lichess.ts. Run: node --test scripts/lichess.test.mjs (Node 26 loads the .ts file directly)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockMs, clockSince, eventStream, fmtClock, gameStream, playable, playing, replay, resign, resultOf, seek, seekBody, session, useHost } from '../src/lichess.ts';
+import { clockMs, clockSince, eventStream, fmtClock, gameStream, limitText, playable, playing, replay, resign, resultOf, seek, seekBody, session, useHost } from '../src/lichess.ts';
 import { startFake } from './fake-lichess.mjs';
 
 const store = new Map();
@@ -118,8 +118,13 @@ test('a revoked token forgets the session', async () => {
 test('after 429 nothing more is sent', async () => {
   await fresh();
   await post('/_fake/rate-limit');
-  await assert.rejects(resign(id), e => e.status === 429);
+  const first = await resign(id).catch(e => e);
+  assert.equal(first.status, 429);
   const n = (await log()).length;
-  await assert.rejects(resign(id), e => e.status === 429);
+  const second = await seek('10+0', true, new AbortController().signal).catch(e => e);
+  assert.equal(second.status, 429);
   assert.equal((await log()).length, n);
+  // the message names what Lichess refused (not what we held back since), its reason and the time left
+  const text = limitText(second, second.until - 41500);
+  assert.equal(text, 'Lichess refused your game action (too many requests). Try again in 42 seconds. Lichess said: “Too many requests”');
 });
