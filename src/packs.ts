@@ -57,11 +57,35 @@ export const SETS: PieceSet[] = [
   { id: 'pixel', name: 'Pixel', kind: 'image', tint: true, scale: .95, builtin: true, img: Object.fromEntries(KEYS.map(k => [k, pixSvg(PIX[k[1] as PieceSymbol])])) as Record<PieceKey, string> },
 ];
 
+const r2 = (v: number) => Math.round(v * 100) / 100;
 const EASE = 'cubic-bezier(.22,.8,.3,1)', SPRING = 'cubic-bezier(.3,1.6,.5,1)';
+/* By piece: a pawn steps, a knight hops in an arc leaning into the jump, a bishop glides leaning with the move, a rook winds up and
+   shoves with a thud, the queen sweeps fast and overshoots, the king walks with two small bobs. dx, dy: where the piece starts,
+   relative to where it lands */
+const byPiece: PartFn = (el, c) => {
+  const t = el.dataset.p?.[1] ?? 'p', { dx, dy, sq: L, dist, ms } = c, sx = -Math.sign(dx) || 1;
+  const T = (k: number, up = 0, extra = '') => 'translate(' + r2(dx * k) + 'px,' + r2(dy * k - up) + 'px) ' + extra;
+  const F: Record<string, Keyframe[]> = {
+    p: [{ transform: T(1) }, { offset: .5, transform: T(.5, L * .14, 'scale(1.06)'), easing: 'ease-in' }, { offset: .82, transform: T(0, 0, 'scale(1.1,.88)') }, { transform: 'none' }],
+    n: [{ transform: T(1), easing: 'cubic-bezier(.3,.6,.5,1)' }, { offset: .45, transform: T(.42, L * (.6 + dist * .05), 'rotate(' + sx * 14 + 'deg) scale(1.16)'), easing: 'cubic-bezier(.5,0,.8,.4)' },
+      { offset: .8, transform: T(0, 0, 'scale(1.2,.78)') }, { offset: .91, transform: 'scale(.94,1.07)' }, { transform: 'none' }],
+    b: [{ transform: T(1, 0, 'skewX(0)') }, { offset: .5, transform: T(.42, L * .05, 'skewX(' + -sx * 9 + 'deg) scale(1.07)') }, { offset: .9, transform: T(-.02, 0, 'skewX(' + sx * 2 + 'deg)') }, { transform: 'none' }],
+    r: [{ transform: T(1) }, { offset: .2, transform: T(1.07, 0, 'scale(.96)'), easing: 'cubic-bezier(.6,0,.9,.6)' }, { offset: .74, transform: T(-.05, 0, 'scale(1.05)') },
+      { offset: .87, transform: T(0, 0, 'scale(1.12,.88)') }, { transform: 'none' }],
+    q: [{ transform: T(1), easing: 'cubic-bezier(.2,.9,.3,1)' }, { offset: .5, transform: T(.1, L * .08, 'scale(1.15)') }, { offset: .78, transform: T(-.05, 0, 'scale(1.04)') }, { transform: 'none' }],
+    k: [{ transform: T(1) }, { offset: .25, transform: T(.76, L * .07, 'rotate(-3deg)') }, { offset: .5, transform: T(.5) }, { offset: .75, transform: T(.25, L * .07, 'rotate(3deg)') },
+      { offset: .92, transform: T(0, 0, 'scale(1.04,.96)') }, { transform: 'none' }],
+  };
+  return el.animate(F[t] ?? F.p!, { duration: ms, easing: t === 'b' ? 'cubic-bezier(.45,0,.25,1)' : t === 'k' ? 'ease-in-out' : 'linear' });
+};
 export const ANIMS: AnimStyle[] = [
   { id: 'slide', name: 'Slide', about: 'Glides across the board', builtin: true, light: 'follow', durationScale: 1,
     move: { easing: EASE, frames: [{ transform: 'translate({dx}px,{dy}px) scale(1.08)' }, { transform: 'translate(0,0) scale(1)' }] },
     capture: { easing: 'ease-in', frames: [{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, offset: .55, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.55) rotate(-12deg)' }] },
+    intro: { easing: 'ease-out', duration: 300, frames: [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }] } },
+  // the default: each piece moves its own way (docs/superpowers/specs/2026-12-09-moment-alive-design.md, tuned in the concept
+  // lab). No capture part: with the moment effects on, the taken piece shatters instead (store.ts)
+  { id: 'piece', name: 'By piece', about: 'Each piece moves its own way', builtin: true, light: 'follow', durationScale: 1, move: byPiece, capture: null,
     intro: { easing: 'ease-out', duration: 300, frames: [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }] } },
   { id: 'hop', name: 'Hop', about: 'Jumps in an arc, lands with a squash', builtin: true, light: 'follow', durationScale: 1.3,
     move: { easing: 'linear', frames: [
@@ -109,7 +133,6 @@ export function applySetCss(s: PieceSet) {
 }
 
 /* ---------- playing an animation style ---------- */
-const r2 = (v: number) => Math.round(v * 100) / 100;
 export function fillFrames(frames: Frame[], ctx: AnimCtx): Keyframe[] {
   return frames.map(f => {
     const o: Keyframe = {};
