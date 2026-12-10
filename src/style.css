@@ -104,6 +104,11 @@ body.menu-open:not(.no-push) .stage{translate:calc(-1 * max(0px, min(420px, 92vw
 .ps-image .pc::before{content:"";position:absolute;inset:0;background:var(--img) center/contain no-repeat}
 .ps-tint .pc::before{background:var(--pcol);-webkit-mask:var(--img) center/contain no-repeat;mask:var(--img) center/contain no-repeat}
 .ps-image.no-halo .pc{filter:drop-shadow(0 0 1px rgba(0,0,0,.9)) drop-shadow(0 .05em 0 rgba(0,0,0,.55))}
+/* the hidden character under an image must not cast the glyph text-shadows (.no-halo and .fx-bloom outrank .ps-image .pc) */
+body.ps-image .pc.w,body.ps-image .pc.b,body.ps-image #board .pc.w,body.ps-image #board .pc.b{text-shadow:none}
+/* recoloured art still takes on the light it stands in (--tc, --ta) and dims in the dark (--td): a wash over the same shape */
+.ps-washed.fx-lit #board .pc::after{content:"";position:absolute;inset:0;-webkit-mask:var(--img) center/contain no-repeat;mask:var(--img) center/contain no-repeat;
+  background:linear-gradient(color-mix(in srgb,#000 var(--td,0%),transparent) 0 0),linear-gradient(color-mix(in srgb,var(--tc,transparent) var(--ta,0%),transparent) 0 0)}
 
 /* ---------- panel ---------- */
 .status{font:600 17px/1.3 var(--fb);display:flex;align-items:center;gap:10px;min-height:28px}

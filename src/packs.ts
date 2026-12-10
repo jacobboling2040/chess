@@ -11,6 +11,7 @@
    String values may use tokens: {dx} {dy} (start offset, px), {sq} (square size, px), {dist} (squares travelled), {lift} (a hop height, px).
    Styles registered from code may give a function (el, ctx) => Animation for any part instead. */
 import type { Color, PieceSymbol } from 'chess.js';
+import { tinted, type Art } from './tint';
 
 export const PT = ['k', 'q', 'r', 'b', 'n', 'p'] as const satisfies readonly PieceSymbol[];
 export const PNAME: Record<PieceSymbol, string> = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
@@ -21,7 +22,7 @@ interface SetBase { id: string; name: string; scale: number; builtin?: boolean; 
 export type PieceSet =
   | SetBase & { kind: 'glyph' }
   | SetBase & { kind: 'text'; chars: Record<PieceSymbol, string>; font: string }
-  | SetBase & { kind: 'image'; tint: boolean; img: Record<PieceKey, string> };
+  | SetBase & { kind: 'image'; tint: boolean; img: Record<PieceKey, string>; art?: Art };   // art: a full-colour set the mood can recolour
 
 export type Frame = Record<string, string | number>;
 export interface AnimCtx { dx: number; dy: number; sq: number; dist: number; lift: number }
@@ -38,9 +39,16 @@ export interface AnimStyle extends Partial<Record<PartName, Part | null>> {
 const GLYPH: Record<PieceSymbol, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 export const glyph = (t: PieceSymbol) => GLYPH[t] + '︎';
 
+/* Drawn sets from lichess. The artwork and its licences are in public/pieces/ (see CREDITS.md there). */
+const artSet = (id: string, name: string, art: Art): PieceSet => ({ id, name, kind: 'image', tint: false, art, scale: 1, builtin: true,
+  // absolute: a relative url() in a CSS variable resolves against the stylesheet's folder, not the page
+  img: Object.fromEntries(KEYS.map(k => [k, new URL('pieces/' + id + '/' + k[0] + k[1]!.toUpperCase() + '.svg', document.baseURI).href])) as Record<PieceKey, string> });
 export const SETS: PieceSet[] = [
   { id: 'glyph', name: 'Glyphs', kind: 'glyph', scale: 1, builtin: true },
   { id: 'letters', name: 'Letters', kind: 'text', chars: { k: 'K', q: 'Q', r: 'R', b: 'B', n: 'N', p: 'P' }, font: 'var(--fh)', scale: .72, builtin: true },
+  artSet('cburnett', 'Cburnett', 'line'), artSet('merida', 'Merida', 'line'), artSet('fantasy', 'Fantasy', 'shaded'),
+  artSet('chessnut', 'Chessnut', 'line'), artSet('mpchess', 'MPChess', 'line'), artSet('celtic', 'Celtic', 'shaded'),
+  artSet('spatial', 'Spatial', 'shaded'), artSet('rhosgfx', 'RhosGFX', 'rhos'), artSet('pixel', 'Pixel', 'dim'),
 ];
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -107,15 +115,24 @@ export function pieceEl(s: PieceSet, c: Color, t: PieceSymbol, cls = '') {
   return el;
 }
 export const cssUrl = (u: string) => 'url("' + u.replace(/["\\\n\r]/g, encodeURIComponent) + '")';
-let psStyle: HTMLStyleElement | null = null;
-/** Body classes and per-piece image rules for the set on the board. */
-export function applySetCss(s: PieceSet) {
-  const b = document.body, st = document.documentElement.style;
+let psStyle: HTMLStyleElement | null = null, psShown = '', psSeq = 0;
+/** Body classes and per-piece image rules for the set on the board. mood: the piece colours to recolour a set's art with. */
+export function applySetCss(s: PieceSet, mood: Record<Color, string> | null) {
+  const b = document.body, st = document.documentElement.style, seq = ++psSeq;
+  const art = s.kind === 'image' && mood ? s.art : undefined;
   b.classList.toggle('ps-image', s.kind === 'image'); b.classList.toggle('ps-tint', s.kind === 'image' && s.tint);
+  b.classList.toggle('ps-washed', !!art);
   if (s.kind === 'text') st.setProperty('--pcfont', s.font); else st.removeProperty('--pcfont');
   st.setProperty('--pck', String(s.scale));
-  psStyle ??= document.head.appendChild(document.createElement('style'));
-  psStyle.textContent = s.kind === 'image' ? KEYS.map(k => '.pc[data-p=' + k + ']{--img:' + cssUrl(s.img[k]) + '}').join('\n') : '';
+  const el = psStyle ??= document.head.appendChild(document.createElement('style'));
+  const rules = (img: Record<PieceKey, string>) => { el.textContent = KEYS.map(k => '.pc[data-p=' + k + ']{--img:' + cssUrl(img[k]) + '}').join('\n'); };
+  if (s.kind !== 'image') { el.textContent = ''; psShown = ''; return; }
+  // on a mood change keep the old colours up until the new ones are ready, so the originals don't flash
+  if (!art || psShown !== s.id) rules(s.img);
+  psShown = s.id;
+  if (art) Promise.all(KEYS.map(k => tinted(s.img[k], k[0] as Color, art, mood![k[0] as Color])))
+    .then(urls => { if (seq === psSeq) rules(Object.fromEntries(KEYS.map((k, i) => [k, urls[i]!])) as Record<PieceKey, string>); })
+    .catch(e => console.error(e));
 }
 
 /* ---------- playing an animation style ---------- */
@@ -277,7 +294,9 @@ export function removePack(kind: Added['kind'], id: string) {
 try {
   const p: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   if (obj(p)) {
-    for (const d of Array.isArray(p.pieces) ? p.pieces : []) try { const id = addPieceSet(d, false); SETS.find(s => s.id === id)!.saved = true; } catch { /* skip a broken one */ }
+    // a set saved with an id that has since become a built-in gets a new id instead of being dropped
+    const free = (d: unknown) => obj(d) && SETS.some(s => s.builtin && s.id === d.id) ? { ...d, id: undefined } : d;
+    for (const d of Array.isArray(p.pieces) ? p.pieces : []) try { const id = addPieceSet(free(d), false); SETS.find(s => s.id === id)!.saved = true; } catch { /* skip a broken one */ }
     for (const d of Array.isArray(p.anims) ? p.anims : []) try { const id = addAnimation(d, false); ANIMS.find(a => a.id === id)!.saved = true; } catch { /* skip a broken one */ }
   }
 } catch { /* storage blocked or corrupted */ }

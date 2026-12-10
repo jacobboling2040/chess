@@ -25,6 +25,8 @@ When two of these conflict, the earlier one wins.
   - **Idle life.** Every piece breathes gently: a very slow, small swell, each piece out of step with the others, so the board never looks like a still image. Gentle at both motion levels. Turned off with motion off.
 - **No soft blob shadows under pieces.** We tried contact and cast shadows; they looked heavy and fake on flat glyphs.
 - Custom piece sets and animation styles (`src/packs.ts`) must keep working. Effects go around pieces, not into their artwork.
+- **Drawn sets are options, and Glyphs stays the default.** The owner wants classic silhouettes from established, well-drawn sets. Hand-drawn concept sets were rejected.
+- **Tinting keeps the detail and stays sharp.** A drawn set is tinted by swapping the colours inside its own vector art (`src/tint.ts`), never by flattening it to a one-colour mask (loses the detail) or filtering it (looks soft). The original colours stay available. Where a set's shades are too close to read once tinted (RhosGFX), they're spread by hand.
 
 ## Light
 
