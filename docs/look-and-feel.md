@@ -56,24 +56,18 @@ Both levels: motion stops when the tab is hidden, and reduced motion (the OS set
 
 Moment effects (`src/moments.ts`) follow the same level. Every move leaves a trace and a capture breaks the taken piece into the mood's own debris with a ring of floor light; check, checkmate, castling, promotion, en passant and the new-game intro follow (design: `docs/superpowers/specs/2026-12-09-moment-animations-design.md`). Gentle drops the plain-move trace and gusts and halves the debris; Lite also drops the floor light. Effects never make a move wait: the newest move wins and the smallest effects are shed first.
 
-**Exception to the light caps, for moment effects only:** during a moment effect, squares at the event (a ring, a ray, a climb, a flare on the king, victim or old square) may step up to bright for under half a second, in the event's colour, then fall back in steps. Never the whole board, and never for plain moves (a plain move's pulse stays within dim).
+**Exception to the light caps, for moment effects only** (loosened 2026-12-09): a capture may send a wave of light up to 4 squares out. It rises in steps, and only the first ring goes bright. The wave lasts about 1 s and only ever rises above a square's base level, then returns to it. A bishop snipe may dim the rest of the board one step for about 300 ms. Checkmate may brighten the whole board once, then fades it to dark for good. A plain move's pulse stays at one step, on neighbouring squares only.
 
-## Particles
+**Stronger moments** (design: `docs/superpowers/specs/2026-12-09-moment-alive-design.md`):
 
-- **Every particle is a glyph**: a character, in the same text look as the ground and the pieces. Embers, sparks, dust, snow, motes and bubbles are all drawn as characters. No soft round dots, no blurry sprites.
-- Particles are drawn above the floor but below the pieces. They brighten as they pass through light.
-- **A particle that gives off light (an ember, a firefly) lights the floor it is over.** The square under it steps up one light band while it's there and takes the particle's colour, the way a piece's light does. It never lights a square above the brightness of a piece's own light. Particles that only catch light (snow, dust) light nothing. This is a first try: judge it by eye, and on a phone for speed.
-- Each mood has its own set, defined in `src/particles.ts` (Forest: embers and fireflies; Snowfield: snow; and so on). Sparks and motes from arrows and move dots are glyphs too. New effects pick particles from there by name rather than defining their own.
-- Never enough to hide a square or a piece.
-
-## Always on top
-
-Darkness, shadow, glyph texture and particles never cover these:
-
-- the selected square, the last move, legal-move markers and capture brackets
-- check and hint highlights
-- coordinates
-- arrows, circles and premoves (`src/Plan.tsx`)
+- **Strikes are glyphs.** Each attacking piece has its own strike, drawn in lit line glyphs on the target square: a pawn stabs, a knight stomps, a bishop cuts (or snipes from 3+ squares), a rook rams, the queen slashes (the sword), the king crushes. Never a picture of a sword, gun or plane.
+- **Size is the bigger of the two pieces.** A pawn taking a queen and a queen taking a pawn are both big moments.
+- **A capture has three beats:** impact, a surge of light, then part of the debris settles on the floor and fades the mood's own way.
+- **The taken piece shatters.** It breaks into chips of itself that fly out with the debris. It doesn't fade, blink or flicker out.
+- **The board takes the blow.** On a capture the board tips in 3D, pressing down where the hit lands, and recoils along the attack, then springs back. Bold: clearly felt on a rook or queen capture, a little on smaller ones, and the most on checkmate. A plain move tips it about 1°. Never while a piece is being dragged.
+- **Pieces move their own way.** The default movement is by piece: a pawn steps, a knight hops in an arc, a bishop glides, a rook shoves heavy and straight, the queen sweeps fast, the king walks. The old styles stay pickable.
+- **Nearby pieces flinch** away from a capture and spring all the way back.
+- **Checkmate stays on the board.** The strike falls on the king, a blast fills the board, then the dark falls. Nothing covers the whole screen.
 
 ## Never
 
@@ -83,6 +77,8 @@ Darkness, shadow, glyph texture and particles never cover these:
 - Particles that aren't glyphs: soft dots, sprites or halos
 - Flicker or pulses fast enough to notice from across the room
 - Effects that move the board or pieces while the player is dragging
+- A captured piece that blinks, flickers or fades out: it shatters
+- Whole-screen effects: moments stay inside the board
 - Effects that only work on a fast desktop: everything needs a cheaper path (Lite) and an off switch (Minimal)
 
 ## Settings and performance
@@ -99,6 +95,10 @@ Every effect has a switch, most have a slider, and all respect **Full / Lite / M
 - 2026-12-09: each mood's air takes both sets of ideas put to the owner: the core particles at every motion level, the weather extras (gusts, drips, rare glowing ones) only when Lively. On a phone, Lite keeps the glyphs and drops the floor light first.
 
 - 2026-12-09: moment effects decided: every move leaves a trace (a plain move small, a capture bigger by what it takes, mate the one big moment); a capture breaks the victim into the mood's own debris; check draws a ray of light to the king and mate lets the dark fall; castling, promotion and en passant get a signature each; the new game builds the scene; newest move wins and the smallest effects are shed; Gentle drops decoration and Lite drops the floor light; event squares may flare to bright for under half a second. Plain moves and captures are built first.
+
+- 2026-12-09: after trying moves and captures on a phone: the particles are liked, but moments need to feel more alive. Decided: a strike per attacking piece drawn in glyphs (from issues #3 and #7), size from the bigger of the two pieces, three capture beats (impact, light surge, settle), wider and longer light (up to 4 squares, about 1 s), a board-only checkmate (issue #4) and a restyled game-end card with wording per ending (issue #17). Issue #5 (a king surrendering) is out.
+- 2026-12-09: after the concept lab: all the strike concepts look great. The board must move and tilt more: it tips toward the impact and recoils along the attack, bold. The taken piece flickering out is not good; it shatters into chips instead. The plain slide is boring; each piece now moves its own way, as the new default style, and a plain move tips the board slightly.
+- 2026-12-09: on a phone, the move dots took too long to appear after tapping a piece and it read as input delay. The outward ripple stays, but quick: 18 ms per square and a 0.12 s grow, so the farthest dot is up within about a quarter of a second.
 
 ## Open questions
 

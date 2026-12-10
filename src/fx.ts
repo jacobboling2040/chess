@@ -17,6 +17,7 @@ import { BRIGHT, DIM, FILES, flicker, type Level, type LightMap, type Source } f
 import { flashLevel } from './moments';
 import { createAir, type AirParticle } from './air';
 import { ALL_GLYPHS, type KindId } from './particles';
+import type { StrikeGlyph } from './strikes';
 
 export interface FxScene {
   map: LightMap; flipped: boolean;
@@ -63,7 +64,12 @@ export interface FxLayer {
   /* The hooks the moment effects (moments.ts, through store.ts) and the planning marks use: particles are picked by name
      from particles.ts. */
   /** a burst of n particles of one kind at a square or a point (f, r as in FxScene.emit), optionally all in one colour */
-  burst(at: Square | { f: number; r: number }, kind: KindId, n: number, col?: string): void;
+  /** vk scales the launch speed; life (seconds) replaces the kind's own, each particle living 45-100% of it */
+  burst(at: Square | { f: number; r: number }, kind: KindId, n: number, col?: string, vk?: number, life?: number): void;
+  /** a strike's glyphs (strikes.ts), in the attacker's light colour, under the pieces */
+  strike(glyphs: StrikeGlyph[], col: string): void;
+  /** the listed floor cells drop one band for ms (a bishop's snipe dims the rest of the board); end() lifts it at once */
+  dim(sqs: Square[], ms: number): { end(): void };
   /** 1 is normal; lower slows the air, dims it and stops new particles; ms eases there */
   calm(level: number, ms?: number): void;
   /** a push through the air from a square or point. dir is in board terms (0 toward the h-file, -π/2 toward rank 8), turned
@@ -262,6 +268,7 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
   /* moment flashes (FxLayer.flash): start and length in ms on the loop's clock (t * 1000) */
   type Flash = { sq: Square; peak: Level; col: number; start: number; ms: number };
   let flashes: Flash[] = [];
+  let dims: { sqs: Square[]; start: number; ms: number }[] = [];
   /** returns true while a flash runs, so the loop draws every frame for it (they last under half a second) */
   function lift(t: number) {
     const on = o.airlight && o.lighting && step().light;
@@ -285,6 +292,12 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
     // moment flashes go over everything else, pieces' squares included (a king or a victim's square flares too); cells are
     // found by square every frame, so a flash follows the board if it turns
     const ms = t * 1000;
+    // a dim drops its cells one band, never below dark; a flash on the same cell wins
+    dims = dims.filter(d => ms - d.start < d.ms);
+    for (const d of dims) if (ms >= d.start) for (const sq of d.sqs) {
+      const pos = at(sq), c = cells[pos.r * 8 + pos.c]!, band = Math.max(0, c.lvl - 1);
+      c.tDark = Math.max(c.tDark, bandDark(band, c.shade)); c.tLight = Math.min(c.tLight, bandLight(band, c.shade));
+    }
     flashes = flashes.filter(f => ms - f.start < f.ms);
     for (const f of flashes) {
       const p = (ms - f.start) / f.ms;
@@ -293,7 +306,7 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       if (band <= c.lvl || bandLight(band, 0) <= c.tLight) continue;
       c.tDark = bandDark(band, 0); c.tLight = bandLight(band, 0); c.tCol = mix(c.bCol, f.col, .6);
     }
-    return flashes.length > 0;
+    return flashes.length > 0 || dims.length > 0;
   }
 
   function setGlows(s: FxScene) {
@@ -420,11 +433,27 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       if (resChanged) layout(); else if (hazeChanged) buildHaze();
       targets(); kick();
     },
-    burst(where, kind, n, col) {
+    burst(where, kind, n, col, vk, life) {
       const p = typeof where === 'string' ? sqSq(where) : ptSq(where);
       // the first quality step-down halves the bursts too; the last stops them
       const k = Math.round(n * step().p); if (!k) return;
-      air.burst(kind, p.x, p.y, k, col); kick();
+      air.burst(kind, p.x, p.y, k, col, vk, life); kick();
+    },
+    strike(glyphs, col) {
+      if (!step().p) return;
+      // board directions to screen ones: r points up the board, y down the screen, and both turn round when the board is flipped
+      const fl = sc?.flipped ? -1 : 1;
+      for (const g of glyphs) {
+        const p = ptSq(g);
+        air.place('strike', g.ch, p.x, p.y + (g.sy ?? 0), { delay: g.delay, life: g.life, vx: (g.vf ?? 0) * fl, vy: -(g.vr ?? 0) * fl + (g.svy ?? 0), col, alpha: g.alpha });
+      }
+      kick();
+    },
+    dim(sqs, ms) {
+      if (!o.lighting || !step().light || !sqs.length) return { end() { /* nothing started */ } };
+      const d = { sqs, start: performance.now() - t0, ms };
+      dims.push(d); kick();
+      return { end() { dims = dims.filter(x => x !== d); kick(); } };
     },
     calm(level, ms) { air.calm(level, ms); kick(); },
     gust(from, dir, strength, ms) {
