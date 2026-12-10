@@ -22,6 +22,16 @@ export const THEMES: readonly Theme[] = [
     bg: '#110b06', pn: '#1a120b', ln: '#3b2b1a', ink: '#f4e3c5', mu: '#a88e6b', acc: '#ff8c3e', f1: '#2b1d10', f2: '#120c06' },
   { n: 'Sunken temple', air: 'sunken', gx: "~≈.'", lt: '#183a3c', dk: '#0f2a2c', gl: '#52b8ae', pw: '#ebfffb', pb: '#ffd46a', lw: '#5ffff0', lb: '#ffb830',
     bg: '#050d0f', pn: '#0b1618', ln: '#1b3235', ink: '#d6f2ee', mu: '#7aa4a1', acc: '#3fe2d2', f1: '#0f2224', f2: '#040b0c' },
+  { n: 'Moonlit garden', air: 'moonlit', gx: ".'`·", lt: '#302b47', dk: '#221e35', gl: '#b9b2dc', pw: '#f4f2ff', pb: '#ff94c6', lw: '#dfe6ff', lb: '#b08cff',
+    bg: '#0b0a12', pn: '#13111d', ln: '#2a2640', ink: '#e6e3f4', mu: '#918cab', acc: '#c9c2ff', f1: '#1d1a2c', f2: '#0b0a11' },
+  { n: 'Starfall', air: 'starfall', gx: '.·*`', lt: '#1f2b4c', dk: '#151e38', gl: '#8b9bcc', pw: '#eef2ff', pb: '#ffc04d', lw: '#d2deff', lb: '#ffc04d',
+    bg: '#060914', pn: '#0d1222', ln: '#212c4a', ink: '#e2e8f8', mu: '#8590b0', acc: '#ffd36b', f1: '#151c33', f2: '#060812' },
+  { n: 'Autumn hollow', air: 'autumn', gx: ",'.\"", lt: '#4d2d22', dk: '#3a2018', gl: '#d08a4a', pw: '#fbeedd', pb: '#ff5c3a', lw: '#ffb84f', lb: '#ff6a2e',
+    bg: '#110907', pn: '#1a0f0b', ln: '#3a2219', ink: '#f2e0cc', mu: '#a88772', acc: '#f0913a', f1: '#2a1812', f2: '#110806' },
+  { n: 'Crystal cavern', air: 'crystal', gx: ".'^·", lt: '#302442', dk: '#221930', gl: '#c18ae8', pw: '#f2f8ff', pb: '#ff7ae0', lw: '#8ff4ff', lb: '#ff5ad8',
+    bg: '#0a0710', pn: '#130e1b', ln: '#2d2240', ink: '#eae0f5', mu: '#9a8ab0', acc: '#7ee8ff', f1: '#1c1528', f2: '#09060e' },
+  { n: 'Rain-soaked city', air: 'rain', gx: '.,_\'', lt: '#2b343f', dk: '#1f262f', gl: '#7f95aa', pw: '#eef6ff', pb: '#ff5fb0', lw: '#5ff2ff', lb: '#ff3fa4',
+    bg: '#08090c', pn: '#10131a', ln: '#262c36', ink: '#dce4ec', mu: '#87929f', acc: '#ff5fb0', f1: '#181d25', f2: '#07080b' },
 ];
 
 /** Theme key → CSS custom property name (without the leading --). */
