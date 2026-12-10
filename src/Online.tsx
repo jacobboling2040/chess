@@ -29,7 +29,7 @@ function NickForm() {
 }
 
 /* a button that asks once more before it acts */
-function SureButton({ label, sure, onConfirm }: { label: string; sure: string; onConfirm: () => void }) {
+export function SureButton({ label, sure, onConfirm }: { label: string; sure: string; onConfirm: () => void }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t); }, [armed]);
   return <button onClick={() => { if (armed) onConfirm(); else setArmed(true); }}>{armed ? sure : label}</button>;

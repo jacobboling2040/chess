@@ -9,6 +9,7 @@ import { LEVELS, level, levelLabel } from './levels';
 import { THEMES, THEME_VARS, TIERS, buildGround } from './themes';
 import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, defaultFlag, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
+import * as lc from './lichess';
 import * as packs from './packs';
 import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
@@ -70,6 +71,14 @@ interface Net {
   osec: OnlineSection;
 }
 
+interface Lichess {
+  me: lc.Session | null; time: lc.TimeChoice; rated: boolean; msg: string;
+  search: { since: number } | null; gid: string | null; my: Color; full: lc.LiGameFull | null;
+  state: lc.LiState | null; stateAt: number;
+  pending: string | null; claimAt: number | null; ratingDiff: number | null;
+}
+const liIdle = { search: null, gid: null, full: null, state: null, pending: null, claimAt: null, ratingDiff: null };
+
 export type View = 'main' | 'settings' | 'issues';
 export const S = {
   game: new Chess(),
@@ -97,6 +106,7 @@ export const S = {
     rating: null, ratingLoaded: false, gid: null, ref: null, game: null, my: null, unsubG: null, first: false, applying: false, busy: false,
     queue: null, qList: [], qUnsub: null, qTimer: 0, tick: 0, all: [], board: [], rated: {}, saved: null, osec: 'games',
   } as Net,
+  li: { ...liIdle, me: lc.session(), time: '10+0', rated: false, msg: '', my: 'w', stateAt: 0 } as Lichess,
 };
 const net = S.net;
 
@@ -107,7 +117,7 @@ try {
   const s = JSON.parse(localStorage.getItem('sf-chess') ?? '{}') as Saved;
   if (Number(s.lvl) >= 1 && Number(s.lvl) <= 10) S.lvl = Math.round(Number(s.lvl));
   if (s.side === 'w' || s.side === 'b' || s.side === 'r') S.choice = s.side;
-  if (s.mode === 'local' || s.mode === 'online') S.mode = s.mode;
+  if (s.mode === 'local' || s.mode === 'online' || s.mode === 'lichess') S.mode = s.mode;
   if (s.autoFlip === false) S.autoFlip = false;
   if (typeof s.theme === 'number' && s.theme >= 0) S.theme = s.theme;
   S.cfg = loadCfg(s.cfg, s.fx);
@@ -177,7 +187,7 @@ function onBest(mv: string | undefined) {
     // dropped if the position changed meanwhile (stopAll clears the timer on new game, take back, mode switch)
     delayT = window.setTimeout(() => { if (S.game.fen() === fen && S.mode === 'ai' && !S.over) go(); else { delayT = 0; emit(); } }, wait);
     emit();
-  } else if (kind === 'hint' && (S.mode === 'local' || S.game.turn() === S.me)) {
+  } else if (kind === 'hint' && !remote() && (S.mode === 'local' || S.game.turn() === S.me)) {
     const hm = S.hintMove = mv.slice(0, 4);
     const m = S.game.moves({ verbose: true }).find(x => x.from + x.to === hm);
     S.hintTxt = m ? 'Stockfish suggests ' + m.san : '';
@@ -192,8 +202,10 @@ function parseInfo(line: string) {
 export const evalTitle = () => 'Evaluation: ' + (Math.abs(S.evalCp) >= 2000 ? (S.evalCp > 0 ? 'White mates' : 'Black mates') : (S.evalCp > 0 ? '+' : '') + (S.evalCp / 100).toFixed(1));
 
 /* ---------- board ---------- */
+/** Playing another person somewhere else: no take back, no hint, no engine. */
+export const remote = () => S.mode === 'online' || S.mode === 'lichess';
 export const side = (): Color => S.mode === 'local' ? S.game.turn() : S.me;   // whose pieces the person at the screen may move
-export const canMove = () => S.viewPly === null && !S.over && (S.mode === 'local' || (S.mode === 'online' ? onlineCanMove() : S.ready && S.game.turn() === S.me));
+export const canMove = () => S.viewPly === null && !S.over && (S.mode === 'local' || (S.mode === 'online' ? onlineCanMove() : S.mode === 'lichess' ? liCanMove() : S.ready && S.game.turn() === S.me));
 export const sqName = (r: number, c: number) => (S.flipped ? FILES[7 - c]! + (r + 1) : FILES[c]! + (8 - r)) as Square;
 /** The squares the selected piece can move to (ep: an en passant capture): legal moves on your turn, premove targets otherwise. */
 export function selTargets(): { to: Square; ep: boolean }[] {
@@ -310,7 +322,7 @@ function animateMove(m: Move) {
 export function statusText(): string {
   if (S.over) return S.overText;
   const g = S.game, chk = g.inCheck() ? 'Check! ' : '';
-  return S.mode === 'online' ? onlineStatus() : S.mode === 'local' ? chk + cname(g.turn()) + ' to move'
+  return S.mode === 'online' ? onlineStatus() : S.mode === 'lichess' ? liStatus() : S.mode === 'local' ? chk + cname(g.turn()) + ' to move'
     : !S.ready ? (S.slowLoad ? 'Loading Stockfish (about 1 MB)…' : 'Loading engine…') : g.turn() === S.me ? chk + 'Your move' : 'Stockfish to move';
 }
 export function plateStat(c: Color, toMove: Color) {
@@ -321,6 +333,7 @@ export function plateStat(c: Color, toMove: Color) {
 }
 export function plateName(c: Color) {
   if (S.mode === 'ai') return c === S.me ? 'You' : 'Stockfish · ' + levelLabel(S.lvl);
+  if (S.mode === 'lichess') return liName(c);
   const d = S.mode === 'online' ? net.game : null;
   if (d?.[c]) return nm(d[c]) + (d.ranked ? ' (' + num(c === 'w' ? d.wr : d.br, ELO0) + ')' : '');
   return cname(c);
@@ -339,6 +352,7 @@ export function tryMove(from: Square, to: Square, animate: boolean) {
 export function premoveSide(): Color | null {
   if (S.viewPly !== null || S.over) return null;
   if (S.mode === 'ai') return S.ready && S.game.turn() !== S.me ? S.me : null;
+  if (S.mode === 'lichess') return liLive() && li.state && S.game.turn() !== li.my ? li.my : null;
   const d = S.mode === 'online' ? net.game : null;
   return d && net.my && d.w && d.b && !d.result && S.game.turn() !== net.my ? net.my : null;
 }
@@ -412,6 +426,11 @@ let flipTimer = 0;
 function after(anim: Anim, played: Anim = anim) {
   dropMarks();   // a move clears the arrows and circles
   landMs = 0;
+  if (S.mode === 'lichess') {
+    S.viewPly = null; S.sel = null; render(anim);
+    if (played) { noteMove(played); void liSend(uciOf(played)); }
+    return;
+  }
   if (S.mode === 'online' && !net.applying) { S.viewPly = null; S.sel = null; checkOver(); render(anim); if (played) noteMove(played); void push(); return; }
   S.viewPly = null; S.sel = null; S.hintMove = null; S.hintTxt = '';
   checkOver(); render(anim); if (played) noteMove(played);
@@ -435,27 +454,30 @@ let overKey = '';
 function checkOver() {
   let winner: Color | null = null, p: string;
   const g = S.game, d = S.mode === 'online' ? net.game : null;
-  if (d?.result) {
-    if (d.result === 'aborted') { S.over = true; S.overText = 'Game aborted'; return; }
-    winner = d.result === '1-0' ? 'w' : d.result === '0-1' ? 'b' : null;
-    p = d.reason ? d.reason[0]!.toUpperCase() + d.reason.slice(1) : 'Game over';
-  } else if (g.isGameOver()) {
+  // Lichess alone ends its games: chess.js would call a repetition a draw that Lichess leaves open
+  const end = S.mode === 'lichess' ? li.state && lc.resultOf(li.state, g) : d?.result ? d : null;
+  if (end) {
+    if (end.result === 'aborted') { S.over = true; S.overText = 'Game aborted'; clearTimeout(preT); S.premoves = []; return; }
+    winner = end.result === '1-0' ? 'w' : end.result === '0-1' ? 'b' : null;
+    p = end.reason ? end.reason[0]!.toUpperCase() + end.reason.slice(1) : 'Game over';
+  } else if (S.mode !== 'lichess' && g.isGameOver()) {
     if (g.isCheckmate()) { winner = g.turn() === 'w' ? 'b' : 'w'; p = 'Checkmate'; }
     else p = g.isStalemate() ? 'Stalemate' : g.isThreefoldRepetition() ? 'Threefold repetition' : g.isInsufficientMaterial() ? 'Insufficient material' : '50-move rule';
   } else return;
   S.over = true; clearTimeout(preT); S.premoves = [];
   const t = !winner ? 'Draw' : S.mode === 'local' ? cname(winner) + ' wins!' : S.mode === 'online' ? (net.my ? (winner === net.my ? 'You win!' : 'You lost') : cname(winner) + ' wins')
-    : winner === S.me ? 'You win!' : 'Stockfish wins';
+    : S.mode === 'lichess' ? (winner === li.my ? 'You win!' : 'You lost') : winner === S.me ? 'You win!' : 'Stockfish wins';
   if (winner) S.evalCp = winner === 'w' ? 2000 : -2000;
   S.overText = t + ' — ' + p.toLowerCase();
-  const key = S.mode + (net.gid ?? '') + ':' + g.history().length + t;
+  const key = S.mode + (net.gid ?? '') + (li.gid ?? '') + ':' + g.history().length + t;
   if (key === overKey) return; overKey = key;
   let extra = '';
   if (d) { const dl = ratingDelta(d); if (dl !== null) extra = ' · rating ' + (dl >= 0 ? '+' : '') + dl; }
-  const again: DlgAction = S.mode !== 'online' ? { v: 'new', label: 'Play again', pri: true }
+  const again: DlgAction = S.mode === 'lichess' ? { v: 'liagain', label: 'Play again', pri: true }
+    : S.mode !== 'online' ? { v: 'new', label: 'Play again', pri: true }
     : d && net.my && (d.kind === 'quick' || d.kind === 'ranked') ? { v: 'again', label: 'Play again', pri: true } : { v: 'menu', label: 'Back to menu', pri: true };
   const desc = p + ' after ' + Math.ceil(g.history().length / 2) + ' moves' + extra;
-  setTimeout(() => { if (S.over && overKey === key) openDlg({ kind: 'over', title: t, desc, actions: [again, { v: 'review', label: 'Review game' }, { v: 'close', label: 'View board' }] }); }, 600);
+  setTimeout(() => { if (S.over && overKey === key) openDlg({ kind: 'over', title: t, desc: desc + (S.mode === 'lichess' ? ratingText(li.ratingDiff) : ''), actions: [again, { v: 'review', label: 'Review game' }, { v: 'close', label: 'View board' }] }); }, 600);
 }
 let introPending = false;
 export function newGame() {
@@ -478,6 +500,7 @@ export function boardMounted() { if (introPending) { introPending = false; intro
 export function setMode(m: Mode, resume = false) {
   const was = S.mode; S.mode = m; save();
   if (m !== 'online' && S.tab === 'online') S.tab = 'moves';
+  if (m !== 'lichess') liLeave();
   if (m === 'online') {
     stopAll(); clearTimeout(flipTimer); if (was !== 'online') resetBoard(); S.hintTxt = '';
     void netInit(); if (resume && net.ok && !net.gid && net.saved) openGame(net.saved);
@@ -485,11 +508,17 @@ export function setMode(m: Mode, resume = false) {
   }
   if (net.gid) { net.saved = net.gid; closeGame(true); }
   if (net.queue) stopQueue(false);
+  if (m === 'lichess') {
+    stopAll(); clearTimeout(flipTimer); if (was !== 'lichess') resetBoard(); S.hintTxt = '';
+    if (resume) void liResume();
+    emit(); return;
+  }
   newGame();
 }
 /* the mode button on the board and the card at the top of the menu say what you're playing */
 export function modeLabel() {
   const d = net.game;
+  if (S.mode === 'lichess') return liLabel();
   return S.mode === 'ai' ? 'vs Stockfish · ' + levelLabel(S.lvl) : S.mode === 'local' ? 'Pass & play'
     : net.queue ? 'Online · finding ' + (net.queue.kind === 'ranked' ? 'ranked' : 'quick') + ' game…'
     : d ? 'Online · ' + (d.kind === 'ranked' ? 'Ranked' : d.kind === 'quick' ? 'Quick play' : d.name || 'Lobby') : 'Online';
@@ -662,7 +691,7 @@ export async function joinGame(raw: string | undefined) {
 
 /* ----- an open game ----- */
 export function openGame(id: string) {
-  if (!idOk(id) || !net.ok || !net.db) return;
+  if (!idOk(id) || !net.ok || !net.db || S.mode !== 'online') return;   // a late reply must not take over another board
   if (net.queue) stopQueue(false);
   closeGame(true);
   net.gid = id; net.first = true; net.msg = ''; saveGid(id);
@@ -764,7 +793,7 @@ function onlineStatus() {
 }
 export const moveCount = (g: GameDoc) => Array.isArray(g.moves) ? g.moves.length : 0;
 export const needsNick = () => !net.myName || net.renaming;
-export function resultText(d: GameDoc) {
+export function resultText(d: Pick<GameDoc, 'result' | 'reason'>) {
   if (d.result === 'aborted') return 'Game aborted';
   const w = d.result === '1-0' ? 'w' : d.result === '0-1' ? 'b' : null;
   return (w ? cname(w) + ' won' : 'Draw') + (d.reason ? ' by ' + d.reason : '');
@@ -788,6 +817,262 @@ setInterval(() => {
 }, 15000);
 window.addEventListener('pagehide', () => { if (net.queue && net.db) net.db.doc('queue/' + net.uid).delete().catch(() => {}); });
 
+/* ---------- Lichess: games against Lichess players, beside our own online play (the wire side is lichess.ts) ---------- */
+const li = S.li;
+// build-time only (for the local fake): a URL parameter here would let a link send the token anywhere
+lc.useHost(import.meta.env.VITE_LICHESS_HOST as string | undefined);
+export const isTimeChoice = (v: unknown): v is lc.TimeChoice => (lc.TIME_CHOICES as readonly unknown[]).includes(v);
+try {
+  const s = JSON.parse(localStorage.getItem('sf-chess-li') ?? '{}') as { time?: unknown; rated?: unknown };
+  if (isTimeChoice(s.time)) li.time = s.time;
+  li.rated = s.rated === true;
+} catch { /* defaults */ }
+const liSave = () => { try { localStorage.setItem('sf-chess-li', JSON.stringify({ time: li.time, rated: li.rated })); } catch { /* storage blocked */ } };
+export function liSetTime(t: lc.TimeChoice) { li.time = t; liSave(); emit(); }
+export function liSetRated(v: boolean) { li.rated = v; liSave(); emit(); }
+const liMsg = (t: string) => { li.msg = t; emit(); };
+export function liConnect() {
+  // signing in leaves the page, which would lose an unfinished game
+  guard('lichess', () => {
+    liMsg('');
+    lc.beginSignIn().catch(() => liMsg('Could not open Lichess. Check that this browser allows site storage.'));
+  });
+}
+export function liDisconnect() {
+  if (li.search) liEndSearch('');
+  lc.disconnect()
+    .then(() => { li.msg = ''; }, (e: unknown) => {
+      li.msg = e instanceof lc.LiError && e.status === 401 ? '' : 'Lichess could not be reached. Remove access at lichess.org/account/oauth/token.';
+    })
+    .finally(() => { li.me = lc.session(); emit(); });
+}
+/** Back from lichess.org: finish signing in and reopen the pane the player left from. */
+async function liBoot() {
+  const r = await lc.finishSignIn();
+  if (r === 'none') return;
+  li.me = lc.session();
+  li.msg = r === 'ok' ? '' : r === 'denied' ? "Lichess wasn't connected." : 'Could not connect to Lichess. Try again.';
+  openNew('online');
+}
+
+// the open requests; liGen moves on whenever a search or game is started or dropped, so late replies do nothing
+let liSeekCtl: AbortController | null = null, liEvents: AbortController | null = null, liGame: AbortController | null = null, liGen = 0;
+export const liLive = () => !!li.gid && (!li.state || li.state.status === 'started' || li.state.status === 'created');
+const liCanMove = () => liLive() && !!li.state && S.game.turn() === li.my && !li.pending;
+const ratingText = (n: number | null) => n === null ? '' : ' · rating ' + (n >= 0 ? '+' : '') + n;
+
+function liErrText(e: unknown, fallback: string) {
+  if (!(e instanceof lc.LiError)) return fallback;
+  if (e.status === 401) { li.me = lc.session(); return 'Lichess disconnected. Connect again.'; }
+  return e.status === 429 ? lc.limitText(e, Date.now()) : fallback;
+}
+const liSignedOut = (e: unknown) => e instanceof lc.LiError && e.status === 401;
+
+function liStop() {
+  liGen++;
+  liSeekCtl?.abort(); liEvents?.abort(); liGame?.abort();
+  Object.assign(li, liIdle);
+}
+/** Drop the game or search and say why, where it will be seen. */
+function liLost(msg: string) { liStop(); li.msg = msg; openMenu('moves'); }
+/** Switching to another mode. */
+function liLeave() {
+  const searching = !!li.search;
+  liStop(); li.msg = '';
+  if (searching) liLate();
+}
+/** A search was just withdrawn: an opponent may have taken it in that same moment, and that game's clock would be running. */
+function liLate() {
+  const gen = liGen;
+  setTimeout(() => {
+    if (gen !== liGen) return;
+    lc.playing().then(list => {
+      const g = list.find(lc.playable);
+      if (!g || gen !== liGen) return;
+      if (S.mode === 'lichess') liOpen(g); else liMsg('A Lichess game started as you cancelled. Press Play on Lichess to join it.');
+    }, () => {});
+  }, 1500);
+}
+
+export function liPlay() {
+  if (S.mode === 'lichess' && liLive()) { closeNew(); openMenu('moves'); return; }
+  guard('lichess', () => {
+    closeNew(); li.me = lc.session();
+    if (!li.me) { emit(); return; }
+    if (S.mode !== 'lichess') setMode('lichess');
+    openMenu('moves'); void liSearch();
+  });
+}
+export function liPlayAgain() { void liSearch(); }
+async function liSearch() {
+  liStop();
+  const gen = liGen;
+  li.search = { since: Date.now() }; li.msg = '';
+  resetBoard();
+  try {
+    // a game already running on this account comes first: its clock is ticking
+    const live = (await lc.playing()).find(lc.playable);
+    if (gen !== liGen) return;
+    // listen before seeking, or a quick opponent's game start could be missed
+    if (live) liOpen(live); else liListen(() => { if (gen === liGen) liSeek(gen); });
+  } catch (e) { if (gen === liGen) liEndSearch(liErrText(e, 'Could not reach Lichess.')); }
+}
+function liSeek(gen: number) {
+  const ctl = liSeekCtl = new AbortController(), wanted = () => gen === liGen && !!li.search && !ctl.signal.aborted;
+  lc.seek(li.time, li.rated, ctl.signal).then(() => {
+    // Lichess closes the seek when someone takes it or when it gives up; give the game start a moment to arrive
+    setTimeout(async () => {
+      if (!wanted()) return;
+      const g = await lc.playing().then(l => l.find(lc.playable), () => undefined);
+      if (!wanted()) return;
+      if (g) liOpen(g); else liEndSearch('No opponent found.');
+    }, 3000);
+  }, (e: unknown) => { if (wanted()) liSearchBroke(e, 'Could not search on Lichess.'); });
+}
+function liEndSearch(msg: string) {
+  liGen++; liSeekCtl?.abort(); liEvents?.abort();
+  li.search = null; li.msg = msg; render();
+}
+/** The search broke rather than being withdrawn: someone may have taken it meanwhile (a phone that slept, say). */
+function liSearchBroke(e: unknown, msg: string) { liEndSearch(liErrText(e, msg)); if (!liSignedOut(e)) liLate(); }
+export function liCancel() { if (!li.search) return; liEndSearch(''); liLate(); }
+
+/** The account's event stream: game starts while searching, and the rating change when a game finishes. */
+function liListen(onOpen?: () => void) {
+  liEvents?.abort();
+  const ctl = liEvents = new AbortController();
+  lc.eventStream({ signal: ctl.signal, onOpen, onEvent: liEvent }).then(
+    // Lichess keeps one of these per account and closes the older one, so don't fight another tab for it
+    () => { if (!ctl.signal.aborted && li.search) liSearchBroke(null, 'Search stopped: this account is searching somewhere else.'); },
+    (e: unknown) => {
+      if (ctl.signal.aborted) return;
+      if (li.search) liSearchBroke(e, 'Lost the connection to Lichess.');
+      else if (!liSignedOut(e)) setTimeout(() => { if (liEvents === ctl && liLive()) liListen(); }, 8000);
+    });
+}
+function liEvent(e: lc.LiEvent) {
+  if (e.type === 'gameStart') { if (lc.playable(e.game) && (li.search || !li.gid)) liOpen(e.game); }
+  else if (e.type === 'gameFinish' && e.game.gameId === li.gid) {
+    li.ratingDiff = e.game.ratingDiff ?? null; liEvents?.abort();
+    if (S.dlg?.kind === 'over' && li.ratingDiff !== null && !S.dlg.desc.includes(' · rating ')) S.dlg = { ...S.dlg, desc: S.dlg.desc + ratingText(li.ratingDiff) };
+    emit();
+  }
+}
+
+function liOpen(g: lc.LiGameInfo) {
+  liGen++;
+  liSeekCtl?.abort(); liGame?.abort();
+  Object.assign(li, liIdle, { gid: g.gameId, my: g.color === 'black' ? 'b' : 'w', msg: '' });
+  resetBoard(); S.me = li.my; S.flipped = li.my === 'b';
+  if (!liEvents || liEvents.signal.aborted) liListen();
+  render();
+  void liFollow(g.gameId);
+}
+async function liResume() {
+  if (!li.me) return;
+  const gen = ++liGen;
+  try {
+    const g = (await lc.playing()).find(lc.playable);
+    if (g && gen === liGen && S.mode === 'lichess') liOpen(g);
+  } catch (e) { if (gen === liGen) liMsg(liErrText(e, 'Could not reach Lichess.')); }
+}
+/** Follow one game, reconnecting until it's over. Every connection starts with the whole game, so it resyncs itself. */
+async function liFollow(id: string) {
+  const ctl = liGame = new AbortController();
+  let wait = 1000;
+  while (!ctl.signal.aborted) {
+    try {
+      await lc.gameStream(id, { signal: ctl.signal, onEvent: e => { wait = 1000; liGameEvent(e); } });
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      if (liSignedOut(e) || e instanceof lc.LiError && e.status === 404) { liLost(liErrText(e, 'That game is no longer on Lichess.')); return; }
+    }
+    if (ctl.signal.aborted || !liLive()) return;
+    await new Promise(r => setTimeout(r, wait));
+    wait = Math.min(wait * 2, 15000);
+  }
+}
+function liGameEvent(e: lc.LiGameEvent) {
+  if (e.type === 'gameFull') { li.full = e; liApply(e.state); }
+  else if (e.type === 'gameState') liApply(e);
+  else if (e.type === 'opponentGone') {
+    li.claimAt = e.gone && e.claimWinInSeconds !== undefined ? Date.now() + e.claimWinInSeconds * 1000 : null;
+    emit();
+  }
+}
+function liApply(s: lc.LiState) {
+  const theirs = (x: lc.LiState | null) => !!(li.my === 'w' ? x?.btakeback : x?.wtakeback);
+  const asked = theirs(s) && !theirs(li.state);
+  li.stateAt = lc.clockSince(li.state, li.stateAt, s, Date.now());
+  li.state = s;
+  if (asked) liAct(lc.declineTakeback);   // take back stays off here: say no, once per request
+  liSync(s);
+}
+/** Make the board show what Lichess says. */
+function liSync(s: lc.LiState) {
+  const { game, ucis } = lc.replay(s.moves), cur = S.game.history({ verbose: true }).map(uciOf);
+  const matches = (n: number) => ucis.length === n && ucis.every((x, i) => x === cur[i]);
+  // our move is still on its way: a state without it (a draw offer, say) must not take it off the board
+  const waiting = s.status === 'started' && !!li.pending && cur[cur.length - 1] === li.pending && matches(cur.length - 1);
+  if (!waiting) li.pending = null;
+  if (waiting || matches(cur.length)) { checkOver(); emit(); return; }
+  let r: Move | null = null;
+  const last = ucis[ucis.length - 1];
+  if (last && ucis.length === cur.length + 1 && cur.every((x, i) => x === ucis[i])) r = play(S.game, fromUci(last));
+  if (!r) { S.game = game; resetPlan(); }
+  S.over = false; S.viewPly = null; S.sel = null; dropMarks();
+  checkOver(); landMs = 0; render(r); if (r) noteMove(r);
+  runPremove();
+}
+async function liSend(uci: string) {
+  const id = li.gid;
+  // the game ended under an open promotion dialog: put the board back
+  if (!id || !liLive()) { if (li.state) liSync(li.state); return; }
+  li.pending = uci; li.msg = ''; emit();
+  try { await lc.move(id, uci); }
+  catch (e) {
+    if (li.gid !== id || li.pending !== uci) return;
+    li.pending = null;
+    if (liSignedOut(e)) { liLost(liErrText(e, '')); return; }
+    li.msg = liErrText(e, "Lichess didn't take that move.");
+    if (li.state) liSync(li.state);
+    openMenu('moves');
+  }
+}
+function liAct(fn: (id: string) => Promise<void>) {
+  const id = li.gid;
+  if (!id) return;
+  li.msg = '';
+  fn(id).catch((e: unknown) => {
+    if (li.gid !== id) return;
+    if (liSignedOut(e)) liLost(liErrText(e, '')); else liMsg(liErrText(e, 'Lichess did not respond. Try again.'));
+  });
+}
+export const liResign = () => liAct(lc.resign);
+export const liAbort = () => liAct(lc.abort);
+export const liDraw = (yes: boolean) => liAct(id => lc.draw(id, yes));
+export const liClaim = () => liAct(lc.claimVictory);
+
+function liStatus() {
+  if (li.search) return 'Finding an opponent…';
+  if (!li.gid) return 'Play on Lichess';
+  if (!li.state) return 'Loading game…';
+  const chk = S.game.inCheck() ? 'Check! ' : '';
+  return chk + (S.game.turn() === li.my ? 'Your move' : "Opponent's move");
+}
+function liName(c: Color) {
+  const p = li.full?.[c === 'w' ? 'white' : 'black'];
+  if (!p) return cname(c);
+  if (p.aiLevel) return 'Lichess computer · level ' + p.aiLevel;
+  return (p.title ? p.title + ' ' : '') + (p.name ?? 'Anonymous') + (p.rating ? ' (' + p.rating + (p.provisional ? '?' : '') + ')' : '');
+}
+function liLabel() {
+  if (li.search) return 'Lichess · finding ' + li.time + ' game…';
+  const f = li.full;
+  if (!f) return 'Lichess';
+  return 'Lichess · ' + (f.clock ? f.clock.initial / 60000 + '+' + f.clock.increment / 1000 + ' · ' : '') + (f.rated ? 'Rated' : 'Casual');
+}
+
 /* ---------- dialogs: promotion and game over share one dialog; its close parts carry the choice ---------- */
 function openDlg(d: Dlg) { S.dlg = d; S.dlgOpen = true; emit(); }
 function closeDlg() { if (S.dlgOpen) { S.dlgOpen = false; S.pendingPromo = null; } }
@@ -799,6 +1084,7 @@ export function onDlgChange(open: boolean, v: unknown) {
     if (pp && typeof v === 'string' && 'qrbn'.includes(v || '-')) { const r = play(S.game, { from: pp.from, to: pp.to, promotion: v }); autoHide(); after(pp.animate ? r : null, r); } else render();
   } else if (kind === 'over') {
     if (v === 'new') setTimeout(newGame);
+    else if (v === 'liagain') liPlayAgain();
     else if (v === 'again') { playAgain(net.game?.kind === 'ranked' ? 'ranked' : 'quick'); }
     else if (v === 'menu') leaveGame();
     else if (v === 'review') { goto(0); openMenu('moves'); }
@@ -1169,13 +1455,15 @@ applyCfg();
 applyPieces();
 
 /* ---------- New game dialog: pick an opponent and options; nothing changes until Start (or Quick play / Ranked / Join) ---------- */
-const inProgress = () => S.mode !== 'online' && S.game.history().length > 0 && !S.over;
+const inProgress = () => S.mode === 'lichess' ? liLive() : S.mode !== 'online' && S.game.history().length > 0 && !S.over;
 /* the first press of a button that would throw away a game in progress asks again */
 export function guard(key: string, fn: () => void) {
-  if (!S.cfg.confirm || !inProgress() || S.ng.sure === key) { fn(); return; }
+  // leaving a live Lichess game costs real clock time, so ask even with confirmations off
+  const lichess = S.mode === 'lichess';
+  if (!(lichess || S.cfg.confirm) || !inProgress() || S.ng.sure === key) { fn(); return; }
   S.ng.sure = key;
   const n = S.game.history().length;
-  S.ng.warn = 'This ends your current ' + (S.mode === 'ai' ? 'game against Stockfish' : 'pass-and-play game') + ' (' + Math.ceil(n / 2) + (n > 2 ? ' moves' : ' move') + '). Press again to continue.';
+  S.ng.warn = lichess ? 'Your Lichess game is still on, and your clock keeps running. Press again to leave it.' : 'This ends your current ' + (S.mode === 'ai' ? 'game against Stockfish' : 'pass-and-play game') + ' (' + Math.ceil(n / 2) + (n > 2 ? ' moves' : ' move') + '). Press again to continue.';
   emit();
 }
 export function ngSetMode(m: Mode) {
@@ -1187,7 +1475,8 @@ export function ngSetMode(m: Mode) {
 /* fill the dialog from the current game; runs every time it opens, however it was opened */
 let ngPrepAt = 0;
 function prepNew(m?: Mode) {
-  S.ng = { mode: m ?? S.mode, side: S.choice, lvl: S.lvl, delay: S.cfg.sfDelay, flip: S.autoFlip, sure: '', warn: '' };
+  S.ng = { mode: m ?? (S.mode === 'lichess' ? 'online' : S.mode), side: S.choice, lvl: S.lvl, delay: S.cfg.sfDelay, flip: S.autoFlip, sure: '', warn: '' };
+  li.me = lc.session();   // it may have been connected or removed in another tab
   if (S.ng.mode === 'online') void netInit();
 }
 /* open from code (palette, N key). The board and menu buttons use DialogTrigger instead, which is what
@@ -1216,9 +1505,9 @@ export function startNew() {
 export const act = {
   new: () => openNew(),
   flip: () => { clearTimeout(flipTimer); turnBoard(!S.flipped); },
-  hint: () => { if (S.mode !== 'online' && !hintOff() && (S.mode === 'local' || S.game.turn() === S.me)) search('hint'); },
+  hint: () => { if (!remote() && !hintOff() && (S.mode === 'local' || S.game.turn() === S.me)) search('hint'); },
   undo: () => {
-    if (S.mode === 'online' || undoOff()) return;
+    if (remote() || undoOff()) return;
     stopAll(); clearTimeout(flipTimer); resetPlan(); S.over = false; S.viewPly = null; closeDlg();
     S.game.undo(); if (S.mode === 'ai' && S.game.turn() !== S.me) S.game.undo();
     S.sel = null; S.hintMove = null; S.hintTxt = '';
@@ -1311,7 +1600,7 @@ export function autoHide() { if (S.cfg.autohide && S.menuOpen) setMenu(false); }
 type CmdItem = { value: string; label: string; disabled?: boolean; keywords?: string[]; items?: CmdItem[] };
 type CmdGroup = { type: 'group'; label: string; items: CmdItem[] };
 export function commands(): CmdGroup[] {
-  const online = S.mode === 'online', n = S.game.history().length;
+  const online = remote(), n = S.game.history().length;
   const pick = (on: boolean, v: string, label: string): CmdItem => ({ value: v, label: (on ? '● ' : '○ ') + label });
   return [
     { type: 'group', label: 'Game', items: [
@@ -1336,7 +1625,7 @@ export function commands(): CmdGroup[] {
       { value: 'anim', label: 'Animation style…', keywords: ['animation', 'motion', 'hop', 'snap', 'blink'], items: ANIMS.map(a => pick(curAnim().id === a.id, 'anim:' + a.id, a.name)) },
       { value: 'toggle', label: 'Turn an effect on or off…', keywords: ['settings', 'toggle', 'switch'], items: DEFS.flatMap(x => isFlag(x.k) ? [pick(S.cfg[x.k], 'toggle:' + x.k, x.t ?? x.k)] : []) },
       { value: 'settings', label: 'Open settings', keywords: ['preferences', 'options', 'customise', 'customize'] }] },
-    { type: 'group', label: 'Panel', items: [{ value: 'tab:moves', label: 'Show moves' }, ...(online ? [{ value: 'tab:online', label: 'Show online games, lobbies and leaderboard' }] : [])] },
+    { type: 'group', label: 'Panel', items: [{ value: 'tab:moves', label: 'Show moves' }, ...(S.mode === 'online' ? [{ value: 'tab:online', label: 'Show online games, lobbies and leaderboard' }] : [])] },
     { type: 'group', label: 'Help', items: [
       { value: 'issues', label: 'Show issues', keywords: ['bugs', 'github', 'feedback', 'tracker'] },
       { value: 'report', label: 'Report a bug', keywords: ['issue', 'feedback', 'problem', 'broken'] }] },
@@ -1376,3 +1665,4 @@ export function cmdCrumb() {
 }
 
 setMode(S.mode, true);
+void liBoot();

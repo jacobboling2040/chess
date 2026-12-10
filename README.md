@@ -2,7 +2,7 @@
 
 # Chess
 
-Play chess in the browser: against Stockfish, with two players on one device, or online (quick play, ranked games with Elo ratings, and lobbies). It's a static site: GitHub Pages hosts it and Firebase (Anonymous Auth and Cloud Firestore) handles online play.
+Play chess in the browser: against Stockfish, with two players on one device, or online (quick play, ranked games with Elo ratings, lobbies, and games against Lichess players). It's a static site: GitHub Pages hosts it, Firebase (Anonymous Auth and Cloud Firestore) handles online play, and Lichess games talk to lichess.org straight from the browser.
 
 ## Files
 
@@ -30,6 +30,9 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/engine.ts` | Starts Stockfish in a Web Worker, with a small built-in engine as the fallback |
 | `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone picks Online in the New game dialog |
 | `src/firebase-config.ts` | Your Firebase web config |
+| `src/lichess.ts` | Everything that talks to Lichess: sign-in, matchmaking, game streams, moves, clocks and results |
+| `src/Lichess.tsx` | The Lichess section of New game, the game panel in the menu, and the clocks |
+| `scripts/fake-lichess.mjs`, `scripts/lichess.test.mjs` | A local stand-in for lichess.org, and the checks for `src/lichess.ts` |
 | `src/settings.ts` | The look-and-feel settings (every switch and slider), presets and colour overrides |
 | `src/packs.ts` | Piece sets and animation styles: the built-ins, checks for custom ones, JSON packs, image import, and how styles play |
 | `src/Packs.tsx` | Settings › Pieces, and the animation style picker and editor in Settings › Motion |
@@ -46,11 +49,17 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 
 Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [PixiJS](https://pixijs.com) (lighting and particles, loaded only when those effects are on), [firebase](https://www.npmjs.com/package/firebase) (online play), [React](https://react.dev), [@ui-sdk/react](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
 
-vs Stockfish and Pass & play work with no setup. Online play needs a Firebase project.
+vs Stockfish and Pass & play work with no setup. Quick play, Ranked and lobbies need a Firebase project. Lichess play needs only a Lichess account.
 
 ## Using it
 
 - **The mode button** (top right, also the **N** key) opens **New game**: pick Stockfish, Pass & play or Online and its options. Nothing changes until you press **Start game**, and it asks before throwing away a game in progress. Quick play and Ranked start straight from the dialog's Online pane.
+- **Play on Lichess** (**New game → Online**): a game against a Lichess player, on this app's board. Choose 10+0, 10+5, 15+10, 30+0 or 30+20, and whether it's **Rated**.
+  - The first time, **Connect Lichess to play** takes you to lichess.org to approve the app. Quick play, Ranked and lobbies never need an account.
+  - These are real Lichess games on your account: they appear in your history, rated ones change your rating, and Lichess's rules apply. There's no **Hint** or **Take back**, and takeback requests are declined.
+  - The plates show both clocks. The menu has **Offer draw**, **Resign** (or **Abort** before both sides have moved), **Claim win** if your opponent leaves, and **View on lichess.org**. There's no chat.
+  - Reloading returns you to the game. Your clock keeps running while you're away.
+  - **Disconnect** (same section) removes the app's access. The sign-in is kept in this browser's `localStorage`; it only allows playing games.
 - **☰** opens the menu: what you're playing, Take back / Hint, the move list, and (when online) your games, lobbies and the leaderboard. It hides again when you move or tap beside the board.
 - **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lighting, drifting air, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
 - **Lighting** (**Settings › Light**): each piece lights the squares around it in hard steps (bright on its own square, then dim, then faint), the way a roguelike lights its map. Pieces block light, so a rook's light stops at the pawn in front of it and leaves a shadow behind. Darkness and shadow show in the ground glyphs: darker squares fill in with denser, heavier marks, and squares in a piece's shadow turn a cool blue. Unlit squares are dimmed only a little, never hidden; **Darkness** sets how much. Each side's light leans toward the mood's colour, and a piece standing in the other side's light takes on that colour. **Pieces cast shadows**, **Flickering lights**, **Bloom** (a soft glow around each light) and **Drifting air** each have a switch. **Piece lights › Brightness** and **Light radius** also set the brightness and reach of the stepped lights. The agreed direction is in [docs/look-and-feel.md](docs/look-and-feel.md).
@@ -181,6 +190,16 @@ npx firebase-tools emulators:start --only auth,firestore --project demo-chess
 ```
 
 Run `npm run dev`, then open `http://localhost:5173/?emulator` in two browsers (for example one normal window and one incognito window). With `?emulator`, the page uses the local emulators and a demo config. The emulator also enforces `firestore.rules`.
+
+### Test Lichess play without a Lichess account
+
+```sh
+node scripts/fake-lichess.mjs                              # a stand-in on port 8765
+VITE_LICHESS_HOST=http://127.0.0.1:8765 npm run dev        # the app talks to it instead of lichess.org
+node --test scripts/lichess.test.mjs                       # checks for src/lichess.ts (Node 22.18 or later)
+```
+
+The fake pairs you with an opponent that plays the first legal move. `POST http://127.0.0.1:8765/_fake/<name>` drives the awkward cases (a draw offer, a dropped connection, a revoked sign-in); the names are in the script. `VITE_LICHESS_HOST` is read when the app is built, so never set it for a real build.
 
 ## Notes and known limits
 

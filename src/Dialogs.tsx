@@ -11,6 +11,7 @@ import { levelLabel } from './levels';
 import { fmtDelay } from './settings';
 import { cmdCtl, newCtl } from './controllers';
 import { NewGameOnline } from './Online';
+import { LichessNewGame } from './Lichess';
 import { Piece } from './Board';
 import { S, cmdCrumb, commandData, emit, ngSetMode, onDlgChange, onNewChange, runCmd, setCmdOpen, startNew } from './store';
 import type { Mode, SideChoice } from './types';
@@ -66,7 +67,7 @@ export function NewGameDialog() {
             <label className="swrow"><Switch checked={ng.flip} onCheckedChange={v => { ng.flip = v; emit(); }}><SwitchThumb /></Switch>Turn the board for each player</label>
           </div>
         )}
-        {ng.mode === 'online' && <NewGameOnline />}
+        {ng.mode === 'online' && <><NewGameOnline /><LichessNewGame /></>}
 
         {ng.warn && <p className="warn">{ng.warn}</p>}
         <div className="row ngfoot">

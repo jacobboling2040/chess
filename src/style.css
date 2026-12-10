@@ -179,6 +179,7 @@ kbd,.kbd{font:500 12px/1 var(--fb);padding:4px 6px;border:1px solid var(--line);
 .pcaps .pc{font-size:inherit;z-index:auto;color:var(--mute);text-shadow:none;--pcol:var(--mute)}
 .ps-image .pcaps .pc{display:inline-block;vertical-align:middle;margin-right:1px;color:transparent;filter:none}
 .padv{color:var(--acc);font-weight:600;font-variant-numeric:tabular-nums;min-width:2ch;text-align:right}
+.pclock{font-weight:600;font-variant-numeric:tabular-nums;min-width:5ch;text-align:right;white-space:nowrap}
 .plate.turn{border-color:color-mix(in srgb,var(--lw) 70%,transparent);box-shadow:0 0 16px color-mix(in srgb,var(--lw) 22%,transparent),inset 2px 0 0 var(--lw)}
 .plate.turn[data-c=b]{border-color:color-mix(in srgb,var(--lb) 70%,transparent);box-shadow:0 0 16px color-mix(in srgb,var(--lb) 22%,transparent),inset 2px 0 0 var(--lb)}
 .plate.turn .pdot{box-shadow:0 0 8px var(--lw)}
@@ -314,7 +315,7 @@ button.wide{width:100%}
 .modechip .modetxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mdot{width:10px;height:10px;flex:none;background:var(--acc);box-shadow:0 0 8px var(--acc)}
 .corner[data-mode=local] .mdot{background:var(--pw);box-shadow:0 0 8px var(--lw)}
-.corner[data-mode=online] .mdot{background:var(--pb);box-shadow:0 0 8px var(--lb)}
+.corner[data-mode=online] .mdot,.corner[data-mode=lichess] .mdot{background:var(--pb);box-shadow:0 0 8px var(--lb)}
 .corner .iconbtn{background:color-mix(in srgb,var(--panel) 85%,transparent)}
 /* draw mode is for touch screens; with a mouse, right-click draws */
 .corner .drawbtn.on{background:color-mix(in srgb,var(--lw) 22%,var(--panel));color:var(--lw);box-shadow:inset 0 0 0 1px var(--lw),0 0 10px color-mix(in srgb,var(--lw) 40%,transparent)}
@@ -432,6 +433,8 @@ a.linkbtn{display:inline-flex;align-items:center}
 .linkbtn:hover{box-shadow:none}
 .ngwho{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .warn{margin:0;padding:10px 12px;border-radius:3px;border-left:2px solid var(--chk);background:color-mix(in srgb,var(--chk) 12%,transparent);font-size:13px}
+.linew{border-top:1px solid var(--line);padding-top:6px}
+.linew .pri{min-height:48px}
 #ngonline .row input{font:16px var(--fb);min-height:44px;border-radius:3px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;flex:1;min-width:8em}
 
 /* ---------- settings switched off ---------- */
