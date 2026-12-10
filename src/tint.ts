@@ -19,6 +19,10 @@ function recolor(svg: string, c: Color, art: Art, mood: string): string {
       ?? (c === 'w' ? l : art === 'line' ? 1 - l : Math.min(1, l * (art === 'dim' ? 5 : 2.5)));
     return '#' + INK.map((a, i) => Math.round(a + (to[i]! - a) * t).toString(16).padStart(2, '0')).join('');
   };
+  // Cburnett's black pieces use one black for body and outline, so both would take the mood colour. White here comes out as ink.
+  // Its black queen's dots have no stroke at all, so they get the white queen's radius and an outline
+  if (c === 'b' && art === 'line') svg = svg.replaceAll('stroke="#000"', 'stroke="#fff"')
+    .replace('<g stroke="none">', '<g>').replaceAll('r="2.75"', 'r="2"');
   return svg.replace(/([:="])(white|black)\b/g, (_, p: string, n: string) => p + (n === 'white' ? '#fff' : '#000'))
     // url(#…) and href="#…" name gradients, not colours. No lookbehind: before iOS 16.4 it stops the whole app from loading
     .replace(/(url\(|href=")?#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![\w-])/g, (m, ref: string | undefined, h: string) => ref ? m : mix(h))
