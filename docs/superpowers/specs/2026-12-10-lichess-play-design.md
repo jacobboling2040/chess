@@ -90,7 +90,9 @@ The first press goes to lichess.org to approve the app, then returns to the same
 
 ## Security note
 
-`localStorage` is shared by every site on the same address, including other GitHub Pages sites under the same user name. Any of them, or an injected script, could read the token and play games as that player. It can't do more than the one permission allows. Without a server there's no safer place to keep it and stay signed in. This goes in the PR description.
+`localStorage` is shared by every site on the same address, including other GitHub Pages sites under the same user name. Today `chess` is the only one (checked 2026-12-10). Any script running on that address could read the token and play games as that player. It can't do more than the one permission allows. This goes in the PR description. If another Pages site is added, give this app its own address.
+
+Keeping the token in Firestore doesn't protect it: the Firebase sign-in that would fetch it sits in the same browser storage. It would also put every player's token in one database and need a rules change.
 
 ## Testing
 
