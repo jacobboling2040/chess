@@ -79,3 +79,145 @@ export function resultOf(s: LiState, game: Chess): { result: Result; reason: str
   };
   return { result, reason: reasons[s.status]?.() ?? 'game over' };
 }
+
+/* ---------- requests and streams ---------- */
+let host = 'https://lichess.org';
+/** Point the client somewhere else (the local fake). Set at build time only: from a link it would leak the token. */
+export function useHost(h: string | undefined) { if (h) host = h.replace(/\/$/, ''); }
+
+const SESSION = 'sf-chess-li-session', OAUTH = 'sf-chess-li-oauth';
+export interface Session { token: string; id: string; name: string }
+export function session(): Session | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION) ?? 'null') as Session | null;
+    return s?.token && s.id && s.name ? s : null;
+  } catch { return null; }
+}
+function forget() { try { localStorage.removeItem(SESSION); } catch { /* storage blocked */ } }
+
+export class LiError extends Error {
+  status: number;
+  constructor(status: number) { super('Lichess answered ' + status); this.status = status; }
+}
+
+let waitUntil = 0;
+async function send(path: string, init: RequestInit): Promise<Response> {
+  if (Date.now() < waitUntil) throw new LiError(429);   // Lichess asks for a full minute of quiet
+  const token = session()?.token, headers = new Headers(init.headers);
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  const res = await fetch(host + path, { ...init, headers });
+  if (res.ok) return res;
+  void res.body?.cancel();
+  if (res.status === 429) waitUntil = Date.now() + 60000;
+  if (res.status === 401 && session()?.token === token) forget();   // revoked on lichess.org
+  throw new LiError(res.status);
+}
+
+// Lichess asks for one request at a time (open streams aside)
+let queue: Promise<unknown> = Promise.resolve();
+function request<T>(path: string, init: RequestInit, read: (r: Response) => Promise<T>): Promise<T> {
+  const run = queue.then(async () => read(await send(path, { ...init, signal: AbortSignal.timeout(10000) })));
+  queue = run.catch(() => {});
+  return run;
+}
+const done = async (r: Response) => { await r.arrayBuffer(); };
+
+export interface StreamOpts<T> { signal: AbortSignal; onEvent?: (e: T) => void; onOpen?: () => void; idleMs?: number }
+/** Reads an ndjson stream until the server closes it or `signal` aborts. Rejects on errors, or after `idleMs` of nothing. */
+async function stream<T>(path: string, o: StreamOpts<T>, init: RequestInit = {}): Promise<void> {
+  if (o.signal.aborted) return;
+  const ctl = new AbortController(), stop = () => ctl.abort();
+  let timer: ReturnType<typeof setTimeout> | undefined, quiet = false;
+  // a phone that slept or changed networks can leave a connection open that will never speak again
+  const alive = () => { if (!o.idleMs) return; clearTimeout(timer); timer = setTimeout(() => { quiet = true; ctl.abort(); }, o.idleMs); };
+  o.signal.addEventListener('abort', stop);
+  try {
+    alive();
+    const res = await send(path, { ...init, signal: ctl.signal });
+    o.onOpen?.();
+    const reader = res.body?.getReader(), text = new TextDecoder();
+    let buf = '';
+    while (reader) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      alive();
+      buf += text.decode(chunk.value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) if (line.trim() && !o.signal.aborted) o.onEvent?.(JSON.parse(line) as T);
+    }
+  } catch (e) {
+    if (o.signal.aborted) return;
+    throw quiet ? new Error('Lichess went quiet') : e;
+  } finally {
+    clearTimeout(timer); o.signal.removeEventListener('abort', stop);
+  }
+}
+
+// Lichess sends an empty line every 7 seconds, so 20 without one means the connection is gone
+export const eventStream = (o: StreamOpts<LiEvent>) => stream('/api/stream/event', { idleMs: 20000, ...o });
+export const gameStream = (id: string, o: StreamOpts<LiGameEvent>) => stream('/api/board/game/stream/' + encodeURIComponent(id), { idleMs: 20000, ...o });
+/** The seek lasts as long as the request does: aborting `signal` withdraws it, and Lichess closes it once it's taken. */
+export const seek = (time: TimeChoice, rated: boolean, signal: AbortSignal) =>
+  stream('/api/board/seek', { signal }, { method: 'POST', body: seekBody(time, rated) });
+
+export const playing = () => request('/api/account/playing', {}, async r => ((await r.json()) as { nowPlaying?: LiGameInfo[] }).nowPlaying ?? []);
+const post = (id: string, what: string) => request('/api/board/game/' + encodeURIComponent(id) + '/' + what, { method: 'POST' }, done);
+export const move = (id: string, uci: string) => post(id, 'move/' + uci);
+export const resign = (id: string) => post(id, 'resign');
+export const abort = (id: string) => post(id, 'abort');
+export const draw = (id: string, yes: boolean) => post(id, 'draw/' + (yes ? 'yes' : 'no'));
+export const declineTakeback = (id: string) => post(id, 'takeback/no');
+export const claimVictory = (id: string) => post(id, 'claim-victory');
+
+/* ---------- sign-in: OAuth with PKCE, which needs no server and no app registration ---------- */
+const CLIENT_ID = 'jacobboling2040.github.io/chess';
+const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const random = () => b64(crypto.getRandomValues(new Uint8Array(32)));
+
+/** Leaves the page for lichess.org. Throws, staying put, if the browser won't let the answer be kept. */
+export async function beginSignIn() {
+  localStorage.setItem(SESSION + '-probe', '1'); localStorage.removeItem(SESSION + '-probe');
+  const verifier = random(), state = random();
+  const redirect = location.origin + location.pathname + (new URLSearchParams(location.search).has('emulator') ? '?emulator' : '');
+  sessionStorage.setItem(OAUTH, JSON.stringify({ verifier, state, redirect }));
+  const challenge = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  location.assign(host + '/oauth?' + new URLSearchParams({
+    response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirect, scope: 'board:play',
+    code_challenge_method: 'S256', code_challenge: challenge, state,
+  }));
+}
+
+type Pending = { verifier: string; state: string; redirect: string };
+/** On page load: if Lichess just sent the player back, swap the code for a token. */
+export async function finishSignIn(): Promise<'none' | 'ok' | 'denied' | 'failed'> {
+  let saved: Pending | null = null;
+  try { saved = JSON.parse(sessionStorage.getItem(OAUTH) ?? 'null') as Pending | null; } catch { /* storage blocked */ }
+  if (!saved) return 'none';
+  const url = new URL(location.href), q = url.searchParams, code = q.get('code'), state = q.get('state'), error = q.get('error');
+  if (!code && !error) return 'none';
+  sessionStorage.removeItem(OAUTH);
+  for (const k of ['code', 'state', 'error', 'error_description']) q.delete(k);
+  history.replaceState(history.state, '', url.pathname + url.search.replace(/=(?=&|$)/g, '') + url.hash);
+  if (state !== saved.state) return 'failed';
+  if (!code) return error === 'access_denied' ? 'denied' : 'failed';
+  try {
+    const res = await fetch(host + '/api/token', {
+      method: 'POST',
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: saved.verifier, redirect_uri: saved.redirect, client_id: CLIENT_ID }),
+    });
+    if (!res.ok) return 'failed';
+    const { access_token: token } = (await res.json()) as { access_token: string };
+    const me = await fetch(host + '/api/account', { headers: { Authorization: 'Bearer ' + token } });
+    if (!me.ok) return 'failed';
+    const { id, username } = (await me.json()) as { id: string; username: string };
+    localStorage.setItem(SESSION, JSON.stringify({ token, id, name: username } satisfies Session));
+    return 'ok';
+  } catch { return 'failed'; }
+}
+
+/** Revokes the token on Lichess and forgets it here, even if Lichess can't be reached. */
+export async function disconnect() {
+  try { await request('/api/token', { method: 'DELETE' }, done); }
+  finally { forget(); }
+}

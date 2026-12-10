@@ -1,7 +1,14 @@
 // Checks for src/lichess.ts. Run: node --test scripts/lichess.test.mjs (Node 26 loads the .ts file directly)
-import { test } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockMs, fmtClock, playable, replay, resultOf, seekBody } from '../src/lichess.ts';
+import { clockMs, eventStream, fmtClock, gameStream, playable, playing, replay, resign, resultOf, seek, seekBody, session, useHost } from '../src/lichess.ts';
+import { startFake } from './fake-lichess.mjs';
+
+const store = new Map();
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: { getItem: k => store.get(k) ?? null, setItem: (k, v) => void store.set(k, String(v)), removeItem: k => void store.delete(k) },
+});
 
 test('seekBody sends minutes, seconds and rated', () => {
   const b = seekBody('15+10', true);
@@ -53,4 +60,59 @@ test('threefold repetition does not end a Lichess game', () => {
   assert.equal(game.isThreefoldRepetition(), true);
   assert.equal(resultOf({ moves: m, wtime: 1, btime: 1, status: 'started' }, game), null);
   assert.equal(resultOf({ moves: m, wtime: 1, btime: 1, status: 'draw' }, game).reason, 'repetition');
+});
+
+/* ---------- the client, against the local fake ---------- */
+const id = 'fakegame';
+let fake;
+const post = path => fetch(fake.url + path, { method: 'POST' });
+const log = async () => (await fetch(fake.url + '/_fake/log')).json();
+const fresh = async () => {
+  await post('/_fake/reset');
+  store.set('sf-chess-li-session', JSON.stringify({ token: 'fake-token', id: 'tester', name: 'Tester' }));
+};
+const until = async (ok, ms = 4000) => {
+  const end = Date.now() + ms;
+  while (!ok()) { if (Date.now() > end) throw new Error('timed out'); await new Promise(r => setTimeout(r, 20)); }
+};
+before(async () => { fake = await startFake(0); useHost(fake.url); });
+after(() => fake.close());
+
+test('seek ends with a game on the event stream', async () => {
+  await fresh();
+  const stop = new AbortController(), seen = [];
+  let seeking;
+  const events = eventStream({ signal: stop.signal, onEvent: e => seen.push(e), onOpen: () => { seeking = seek('10+0', false, stop.signal); } });
+  await until(() => seen.some(e => e.type === 'gameStart'));
+  await seeking;   // Lichess closes the seek once it is taken
+  assert.equal((await playing())[0].gameId, id);
+  stop.abort(); await events;
+});
+test('a silent stream is given up after idleMs', async () => {
+  await fresh();
+  await seek('10+0', false, new AbortController().signal);
+  await assert.rejects(gameStream(id, { signal: new AbortController().signal, idleMs: 200, onOpen: () => void post('/_fake/silent') }));
+});
+test('a stream the server closes resolves', async () => {
+  await fresh();
+  await seek('10+0', false, new AbortController().signal);
+  const seen = [];
+  const o = gameStream(id, { signal: new AbortController().signal, onEvent: e => seen.push(e) });
+  await until(() => seen.length > 0);
+  assert.equal(seen[0].type, 'gameFull');
+  await post('/_fake/drop'); await o;
+});
+test('a revoked token forgets the session', async () => {
+  await fresh();
+  await post('/_fake/revoke');
+  await assert.rejects(playing(), e => e.status === 401);
+  assert.equal(session(), null);
+});
+test('after 429 nothing more is sent', async () => {
+  await fresh();
+  await post('/_fake/rate-limit');
+  await assert.rejects(resign(id), e => e.status === 429);
+  const n = (await log()).length;
+  await assert.rejects(resign(id), e => e.status === 429);
+  assert.equal((await log()).length, n);
 });
