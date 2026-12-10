@@ -1283,7 +1283,7 @@ export function commands(): CmdGroup[] {
     { type: 'group', label: 'Look', items: [
       { value: 'mood', label: 'Mood…', keywords: ['theme', 'colours', 'colors'], items: THEMES.map((t, i) => pick(S.theme === i, 'mood:' + i, t.n)) },
       { value: 'preset', label: 'Quick look…', keywords: ['effects', 'performance', 'lite', 'minimal', 'full'], items: ([['full', 'Full'], ['lite', 'Lite'], ['minimal', 'Minimal']] as const).map(([v, l]) => ({ value: 'preset:' + v, label: l })) },
-      { value: 'pieces', label: 'Piece set…', keywords: ['pieces', 'style', 'images', 'pixel', 'letters'], items: SETS.map(s => pick(curSet().id === s.id, 'pieces:' + s.id, s.name)) },
+      { value: 'pieces', label: 'Piece set…', keywords: ['pieces', 'style', 'images', 'letters'], items: SETS.map(s => pick(curSet().id === s.id, 'pieces:' + s.id, s.name)) },
       { value: 'anim', label: 'Animation style…', keywords: ['animation', 'motion', 'hop', 'snap', 'blink'], items: ANIMS.map(a => pick(curAnim().id === a.id, 'anim:' + a.id, a.name)) },
       { value: 'toggle', label: 'Turn an effect on or off…', keywords: ['settings', 'toggle', 'switch'], items: DEFS.flatMap(x => isFlag(x.k) ? [pick(S.cfg[x.k], 'toggle:' + x.k, x.t ?? x.k)] : []) },
       { value: 'settings', label: 'Open settings', keywords: ['preferences', 'options', 'customise', 'customize'] }] },
