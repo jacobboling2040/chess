@@ -977,6 +977,55 @@ export function fxGust(from: Square, dir: number, strength: number, ms?: number)
 const NO_FLASH = { end() { /* nothing started */ } };
 export function fxFlash(cells: FlashCell[]): { end(): void } { return fx && !fxLost ? fx.flash(cells) : NO_FLASH; }
 
+/* ---------- check: sparks circle the king, and one hovers over each piece giving check (docs/look-and-feel.md) ----------
+   They run in the effects layer when it's up and both Move, capture and check effects and the check switch are on. Otherwise
+   the board draws still spark glyphs on the same squares (Board.tsx). A fresh check flares wide and fast, then settles to a
+   slow orbit; Gentle has fewer sparks and a smaller flare. The floor light under the sparks follows Glowing particles light
+   the floor, so Lite drops it. */
+const CHECK = { lively: { n: 6, burst: 18, flare: 1.5 }, gentle: { n: 4, burst: 9, flare: 1 } } as const;
+const CHECK_R = .58, CHECK_W = 1.1, CHECK_HEAT = .75, CHECK_LAND_MS = 300;
+/** the check sparks' colour: the mood's light, pushed toward white-hot */
+export const checkCol = () => hexMix(colOf('acc'), '#fff6e6', CHECK_HEAT);
+/** the king in check in a position, and the pieces giving check */
+export function checkOf(g: Chess): { king: Square; by: Square[] } | null {
+  if (!g.inCheck()) return null;
+  const me = g.turn();
+  for (const f of FILES) for (let r = 1; r <= 8; r++) {
+    const sq = (f + r) as Square, p = g.get(sq);
+    if (p && p.type === 'k' && p.color === me) return { king: sq, by: g.attackers(sq, other(me)) };
+  }
+  return null;
+}
+const chk = { key: '', fen: '', live: false, timer: 0, ends: [] as { end(): void }[] };
+/** Are the check sparks drawn in the effects layer right now? If not, the board draws still ones. */
+export const checkSparks = () => chk.live;
+function syncCheck() {
+  const g = S.viewPly === null ? S.game : posAt(S.game.history({ verbose: true }), S.viewPly);
+  const c = checkOf(g), on = !!c && !!fx && !fxLost && mo('momentfx') && mo('pulse');
+  if (on !== chk.live) { chk.live = on; queueMicrotask(emit); }
+  const tier = mo('lively') ? 'lively' : 'gentle', col = checkCol(), fen = c ? g.fen() : '';
+  const key = on ? fen + S.flipped + col + tier : '';
+  if (key === chk.key) return;
+  // a check that just landed in the live game flares; the same check shown again (a flip, a new mood) just circles
+  const fresh = on && S.viewPly === null && fen !== chk.fen;
+  for (const e of chk.ends) e.end();
+  chk.ends = []; clearTimeout(chk.timer);
+  chk.key = key; chk.fen = fen;
+  if (!on || !c || !fx) return;
+  const L = fx, k = CHECK[tier], flare = fresh ? k.flare : 0;
+  const start = () => {
+    chk.ends.push(L.orbit(c.king, 'checkspark', k.n, { r: CHECK_R, w: CHECK_W, r0: CHECK_R + .35 * flare, w0: CHECK_W * (1 + 4 * flare), tau: .45, col }));
+    for (const a of c.by) chk.ends.push(L.orbit(a, 'checkspark', 1, { r: .06, w: 2, dy: .44, col }));
+    if (!fresh) return;
+    L.burst(c.king, 'spark', k.burst, col, 1.2);
+    if (mo('lighting')) chk.ends.push(L.flash([{ sq: c.king, peak: BRIGHT, col, delay: 0, ms: 450 }]));
+  };
+  // a fresh check waits for the checking piece to land
+  if (fresh) chk.timer = window.setTimeout(start, CHECK_LAND_MS); else start();
+}
+/** the layer went away: whatever it drew is gone, so the next one starts the sparks again */
+function dropCheck() { clearTimeout(chk.timer); chk.ends = []; chk.key = ''; }
+
 /* ---------- moment effects: every live move leaves a trace; a capture is struck, breaks, and the board takes the blow ----------
    moments.ts decides what each move gets and keeps fast play bounded (newest wins, the small stuff is shed); strikes.ts draws
    the attacker's strike; jolts.ts moves the board and pieces. This plays it, from when the piece lands (a snipe from when it
@@ -1067,8 +1116,8 @@ function liftGround(sqs: Square[]) {
 function syncFx() {
   fxQueued = false;
   if (!fxWanted() || !dom.fx) {
-    if (fx) { fx.destroy(); fx = null; fxKey = ''; }
-    fxClasses(); return;
+    if (fx) { fx.destroy(); fx = null; fxKey = ''; dropCheck(); }
+    fxClasses(); syncCheck(); return;
   }
   if (!fx) {
     if (fxLoading) return;
@@ -1095,7 +1144,7 @@ function syncFx() {
     fx.scene(scene); fxFlip = S.flipped;
   }
   fxMove = null;
-  fxClasses();
+  fxClasses(); syncCheck();
 }
 /* now and then a ground glyph catches the light and brightens for a moment: rarely when Gentle, more often when Lively */
 function shimmer() {
@@ -1113,7 +1162,7 @@ if (!reduceMotion) setTimeout(shimmer, 2000);
 /* after the current render: render() animates the move right after emit(), and the layer wants to know about that move */
 listeners.add(() => { if (!fxQueued) { fxQueued = true; queueMicrotask(syncFx); } });
 /** The board mounted (or unmounted) the box the layer draws in. */
-export function fxHost(el: HTMLElement | null) { if (fx && !el) { fx.destroy(); fx = null; fxKey = ''; } dom.fx = el; syncFx(); }
+export function fxHost(el: HTMLElement | null) { if (fx && !el) { fx.destroy(); fx = null; fxKey = ''; dropCheck(); } dom.fx = el; syncFx(); }
 
 applyTheme(S.theme);
 applyCfg();

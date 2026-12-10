@@ -69,6 +69,14 @@ Moment effects (`src/moments.ts`) follow the same level. Every move leaves a tra
 - **Nearby pieces flinch** away from a capture and spring all the way back.
 - **Checkmate stays on the board.** The strike falls on the king, a blast fills the board, then the dark falls. Nothing covers the whole screen.
 
+**Check is marked with sparks, not a red glow** (design: `docs/superpowers/specs/2026-12-10-check-sparks-design.md`):
+
+- Six spark glyphs (`*` `+` `'`) circle the king in check, each a little out of step. Gentle has four.
+- They're the mood's light pushed toward white-hot, not red, so they belong to each mood. They light the floor under them one band (Lite drops that).
+- One spark hovers over each piece giving check.
+- When check lands the sparks flare wide and fast with a burst and a bright flash on the king's square, then settle to a slow orbit with a shallow flicker until check ends.
+- Without the effects layer (Minimal, reduced motion) or with the check switch off, the same glyphs sit still on the king's corners and over the checking piece.
+
 ## Never
 
 - Black overlays that make squares hard to read, or any square that looks empty when it isn't
@@ -99,6 +107,8 @@ Every effect has a switch, most have a slider, and all respect **Full / Lite / M
 - 2026-12-09: after trying moves and captures on a phone: the particles are liked, but moments need to feel more alive. Decided: a strike per attacking piece drawn in glyphs (from issues #3 and #7), size from the bigger of the two pieces, three capture beats (impact, light surge, settle), wider and longer light (up to 4 squares, about 1 s), a board-only checkmate (issue #4) and a restyled game-end card with wording per ending (issue #17). Issue #5 (a king surrendering) is out.
 - 2026-12-09: after the concept lab: all the strike concepts look great. The board must move and tilt more: it tips toward the impact and recoils along the attack, bold. The taken piece flickering out is not good; it shatters into chips instead. The plain slide is boring; each piece now moves its own way, as the new default style, and a plain move tips the board slightly.
 - 2026-12-09: on a phone, the move dots took too long to appear after tapping a piece and it read as input delay. The outward ripple stays, but quick: 18 ms per square and a 0.12 s grow, so the farthest dot is up within about a quarter of a second.
+
+- 2026-12-10: the red check glow didn't fit the look. After a concept lab of four spark variants the owner picked the hottest: six sparks orbiting the king in the mood light pushed hot, a single spark over the checking piece, a flare when check lands then a calm orbit, and still glyphs where there's no particle layer.
 
 ## Open questions
 

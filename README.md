@@ -63,6 +63,7 @@ vs Stockfish and Pass & play work with no setup. Online play needs a Firebase pr
     - **Size:** the bigger of the attacker and the piece taken sets how big the moment is. That's how much of the mood's debris is thrown and how far, how long it lingers, how far the light spreads (up to 4 squares), and how hard the board takes the blow.
     - **The blow:** the board tips toward the hit and recoils along the attack. Nearby pieces flinch and spring back. A third of the debris settles on the floor and fades the mood's own way.
     - **The taken piece:** with the **By piece** style, it shatters into chips. Other styles keep their own capture animation.
+    - **Check:** sparks circle the king in check, and one hovers over each piece giving check. They flare when check lands, then settle. **Settings › Motion › Sparks circle a king in check** turns the circling off; the sparks then sit still on the king's corners, as they do on **Minimal** and with reduced motion.
     - **Plain moves (Lively only):** a trail of motes, a puff where the piece lands and a slight tip of the board.
     - **Levels:** **Gentle** keeps the strikes with half the debris, a softer tip, no recoil and at most 2 rings of light. **Lite** keeps the strikes (a snipe without the dimming), the debris and the flinch.
     - **Timing:** effects never make a move wait. A new move cuts the last move's light short, and in fast play the smallest effects are skipped. They play for live moves only, not when stepping through a game, and never move the board while you drag a piece.

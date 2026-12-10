@@ -70,6 +70,8 @@ export interface FxLayer {
   strike(glyphs: StrikeGlyph[], col: string): void;
   /** the listed floor cells drop one band for ms (a bishop's snipe dims the rest of the board); end() lifts it at once */
   dim(sqs: Square[], ms: number): { end(): void };
+  /** n particles circling a square (dy: squares up the screen from its centre) until end(): the check sparks */
+  orbit(at: Square, kind: KindId, n: number, o: { r: number; w: number; r0?: number; w0?: number; tau?: number; col?: string; dy?: number }): { end(): void };
   /** 1 is normal; lower slows the air, dims it and stops new particles; ms eases there */
   calm(level: number, ms?: number): void;
   /** a push through the air from a square or point. dir is in board terms (0 toward the h-file, -π/2 toward rank 8), turned
@@ -454,6 +456,11 @@ export async function startFx(host: HTMLElement, onLost: (lost: boolean) => void
       const d = { sqs, start: performance.now() - t0, ms };
       dims.push(d); kick();
       return { end() { dims = dims.filter(x => x !== d); kick(); } };
+    },
+    orbit(where, kind, n, oo) {
+      if (!step().p) return { end() { /* frames are too slow for particles */ } };
+      const p = sqSq(where), h = air.orbit(kind, p.x, p.y - (oo.dy ?? 0), n, oo); kick();
+      return { end() { h.end(); kick(); } };
     },
     calm(level, ms) { air.calm(level, ms); kick(); },
     gust(from, dir, strength, ms) {

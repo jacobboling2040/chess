@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Color, Move, PieceSymbol, Square } from 'chess.js';
-import { FILES, S, addPremove, boardMounted, canMove, clearMarks, clearPremoves, curSet, dom, emit, evalTitle, fxBurst, fxHost, fxLit, goto, groundTier, lightNow, pieceLight, mo, plateName, plateStat, posAt, prePieces, premoveSide, render, selTargets, setDragging, setDrop, clearDrop, side, sqEl, sqName, toggleMark, tryMove, type MarkColor } from './store';
+import { FILES, S, addPremove, boardMounted, canMove, checkCol, checkOf, checkSparks, clearMarks, clearPremoves, curSet, dom, emit, evalTitle, fxBurst, fxHost, fxLit, goto, groundTier, lightNow, pieceLight, mo, plateName, plateStat, posAt, prePieces, premoveSide, render, selTargets, setDragging, setDrop, clearDrop, side, sqEl, sqName, toggleMark, tryMove, type MarkColor } from './store';
 import { pieceChar, pieceEl } from './packs';
 import { Plan } from './Plan';
 
@@ -118,11 +118,9 @@ function Squares() {
   const preTo = new Set(live ? S.premoves.map(m => m.to) : []);
   const targets = selTargets();
   const lm = fxLit() ? lightNow() : null;   // the glyph ramp and lit pieces show only while the effects layer draws the light
-  let kingSq: Square | null = null;
-  if (g.inCheck()) for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-    const s = (FILES[c]! + (8 - r)) as Square, p = g.get(s);
-    if (p && p.type === 'k' && p.color === g.turn()) kingSq = s;
-  }
+  const chk = checkOf(g), kingSq = chk?.king ?? null;
+  // still spark glyphs mark the check when the effects layer isn't circling sparks there (Minimal, reduced motion, switched off)
+  const still = chk && !checkSparks() ? { color: checkCol() } : null;
   const out = [];
   for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
     const s = sqName(r, c), p = pcs ? pcs.get(s) : g.get(s), light = (r + c) % 2 === 0;
@@ -144,6 +142,8 @@ function Squares() {
         {c === 0 && <span className="co r">{s[1]}</span>}
         {r === 7 && <span className="co f">{s[0]}</span>}
         {p && <><i className={'glow ' + p.color} /><Piece c={p.color} t={p.type} style={litStyle(pieceLight(lm, s))} /></>}
+        {still && kingSq === s && <span className="chkm" style={still} aria-hidden="true"><i>*</i><i>+</i><i>'</i><i>+</i></span>}
+        {still && chk?.by.includes(s) && <span className="chkm by" style={still} aria-hidden="true"><i>*</i></span>}
       </div>,
     );
   }
