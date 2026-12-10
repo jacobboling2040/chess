@@ -21,6 +21,9 @@ export interface AirParticle {
   col: string;
   /** wobble phase, and blink / flicker phase (0..1) */
   w: number; ph: number;
+  /** present: it circles a point instead of drifting (the check sparks). a: angle now; r, w: the radius (squares) and speed
+      (rad/s) it settles to; r0, w0: where it starts (the flare when check lands), easing over tau seconds */
+  orb?: { cx: number; cy: number; a: number; r: number; w: number; r0: number; w0: number; tau: number };
 }
 export interface AirOpts {
   mood: string;
@@ -50,6 +53,8 @@ export interface Air {
   /** one particle of a kind showing exactly ch, at a point, that appears after delay ms, lives life ms and moves at vx, vy
       squares per second (a strike's glyphs, strikes.ts) */
   place(kind: KindId, ch: string, x: number, y: number, o: { delay: number; life: number; vx?: number; vy?: number; col?: string; alpha?: number }): void;
+  /** n particles circling a point, evenly spaced, until end() fades them out (the check sparks, store.ts syncCheck) */
+  orbit(kind: KindId, cx: number, cy: number, n: number, o: { r: number; w: number; r0?: number; w0?: number; tau?: number; col?: string }): { end(): void; move(cx: number, cy: number): void };
   /** 1 is normal; lower slows, dims and stops new particles; ms eases there */
   calm(level: number, ms?: number): void;
   /** a push through the air from a point, dir in radians (0 is right), strength in squares per second, fading over ms */
@@ -107,6 +112,7 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
   }
 
   const fade = (p: AirParticle) => {
+    if (p.orb) return Math.max(0, Math.min(1, p.age / .35, (p.life - p.age) / .5));
     const x = Math.min(1, p.age / p.life);
     return (KINDS[p.kind] as ParticleKind).hold ? Math.min(1, x / .1, (1 - x) / .4) : Math.sin(Math.PI * x);
   };
@@ -157,6 +163,14 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
           continue;
         }
         if (p.age < 0) { keep.push(p); continue; }   // placed with a delay: not here yet
+        if (p.orb) {
+          const q = p.orb, e = Math.exp(-p.age / q.tau), w = q.w + (q.w0 - q.w) * e, r = q.r + (q.r0 - q.r) * e;
+          q.a += w * mv;
+          // a slight breathing in the radius, each spark out of step, so the ring never looks mechanical
+          const rr = r * (1 + .07 * Math.sin(t * 1.3 + p.w));
+          p.x = q.cx + Math.cos(q.a) * rr; p.y = q.cy + Math.sin(q.a) * rr * .92;
+          keep.push(p); continue;
+        }
         p.vy += k.gravity * mv; const d = Math.pow(1 - k.drag, mv); p.vx *= d; p.vy *= d;
         const wf = k.wind ?? 0;
         let px = p.vx + Math.sin(t * 1.7 + p.w) * k.wobble + wx * wf, py = p.vy + wy * wf;
@@ -198,6 +212,21 @@ export function createAir(rand: () => number = Math.random, max = MAX): Air {
       p.ch = Math.max(0, ALL_GLYPHS.indexOf(ch)); p.vx = o.vx ?? 0; p.vy = o.vy ?? 0;
       p.age = -o.delay / 1000; p.life = o.life / 1000; p.w = 0;
       if (o.alpha !== undefined) p.a *= o.alpha;
+    },
+    orbit(kind, cx, cy, n, oo) {
+      const mine: AirParticle[] = [];
+      if (Object.hasOwn(KINDS, kind)) for (let i = 0; i < n; i++) {
+        const p = spawn(kind, cx, cy, false, oo.col); if (!p) break;
+        // evenly spaced with a little jitter; alternate sparks a touch faster so they drift past each other
+        const a = i / n * Math.PI * 2 + rnd(-.25, .25), wk = i % 2 ? 1.18 : 1;
+        p.vx = 0; p.vy = 0; p.life = 1e6;
+        p.orb = { cx, cy, a, r: oo.r, w: oo.w * wk, r0: oo.r0 ?? oo.r, w0: (oo.w0 ?? oo.w) * wk, tau: oo.tau ?? .5 };
+        mine.push(p);
+      }
+      return {
+        end() { for (const p of mine) p.life = Math.min(p.life, p.age + .5); },
+        move(x, y) { for (const p of mine) if (p.orb) { p.orb.cx = x; p.orb.cy = y; } },
+      };
     },
     calm(level, ms = 0) {
       calmTo = Math.max(0, Math.min(1, level));

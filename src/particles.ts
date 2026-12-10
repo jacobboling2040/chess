@@ -6,7 +6,7 @@
 export const GLYPHS: Record<string, string> = {
   flake: '*+·', ember: "^'°", firefly: '*+', soul: '°*', flame: '^*', plank: '°+·', bubble: 'oO°', wisp: '~≈-', dust: ".,'~", leaf: ",'\"",
   pollen: '·*', mote: "·'", spark: "'`+×", streak: '-/_', sand: '-_', drip: "'`", strike: '/\\|-#=*+', splash: '.:', silt: '.,', current: '≈~', heat: '~',
-  petal: "°'`", moth: 'vw', star: '+*·', meteor: '\\', glint: '+×', rain: "|'\\",
+  petal: "°'`", moth: 'vw', star: '+*·', meteor: '\\', glint: '+×', rain: "|'\\", check: "*+'",
 };
 /** every distinct glyph, in the order of the glyph sheet fx.ts draws */
 export const ALL_GLYPHS: readonly string[] = [...new Set(Object.values(GLYPHS).join(''))];
@@ -121,6 +121,8 @@ export const KINDS = {
   leafSettle: { glyphs: 'leaf', colors: ['gl', '#e0642e', '#f0b040'], life: [2, 3.5], size: [.32, .44], alpha: .7, speed: [.5, 1.3], dir: 0, spread: .35, gravity: 0, drag: .97, wobble: .02, lit: true, radial: .4, hold: true },
   glintSettle: { glyphs: 'glint', colors: ['lw', 'lb'], life: [2, 3.5], size: [.3, .42], alpha: .7, speed: [.6, 1.4], dir: 0, spread: .35, gravity: 0, drag: .97, wobble: 0, lit: true, light: .3, radial: .4, hold: true, flicker: .3 },
   rainSettle: { glyphs: 'splash', colors: ['ink', 'gl'], life: [1.5, 2.5], size: [.3, .42], alpha: .6, speed: [.5, 1.3], dir: 0, spread: .35, gravity: 0, drag: .97, wobble: 0, lit: true, radial: .4, hold: true },
+  // the sparks that circle a king in check (air.ts orbit); the colour is always passed in: the mood's light, pushed hotter
+  checkspark: { glyphs: 'check', colors: ['lw'], life: [1, 1], size: [.3, .38], alpha: .9, speed: [0, 0], dir: 0, spread: 0, gravity: 0, drag: 0, wobble: 0, light: .8, flicker: .25 },
 } as const satisfies Record<string, ParticleKind>;
 export type KindId = keyof typeof KINDS;
 

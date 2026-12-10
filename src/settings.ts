@@ -53,7 +53,8 @@ export const SETTINGS = [
   /* the debris and floor flashes of src/moments.ts, played on top of any animation style; the other switches keep their meaning */
   { sec: 'motion', k: 'momentfx', t: 'Move, capture and check effects', d: true },
   { sec: 'motion', k: 'turnfx', t: 'Spin the board when it turns', d: true },
-  { sec: 'motion', k: 'pulse', t: 'Pulse when in check', d: true },
+  /* off, check is marked with still spark glyphs instead (key kept so saved settings carry over) */
+  { sec: 'motion', k: 'pulse', t: 'Sparks circle a king in check', d: true },
   { sec: 'motion', k: 'intro', t: 'Pieces drop in on a new game', d: true },
   { sec: 'motion', k: 'planfx', t: 'Animate arrows and premoves', d: true },
   { sec: 'motion', k: 'tgtfx', t: 'Animate move dots', d: true },

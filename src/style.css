@@ -56,7 +56,12 @@ body.menu-open:not(.no-push) .stage{translate:calc(-1 * max(0px, min(420px, 92vw
 .sq.sel .glow.b{background:radial-gradient(closest-side,color-mix(in srgb,var(--lb) 42%,transparent),color-mix(in srgb,var(--lb) 13%,transparent) 50%,transparent)}
 .sq.last::before{content:"";position:absolute;inset:0;background:var(--hl);box-shadow:inset 0 0 calc(var(--s)/40) color-mix(in srgb,var(--acc) 55%,transparent)}
 .sq.sel::before{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--lw) 16%,transparent);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--lw) 75%,transparent),inset 0 0 calc(var(--s)/30) color-mix(in srgb,var(--lw) 45%,transparent)}
-.sq.chk::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,var(--chk) 0,rgba(255,40,30,.35) 55%,transparent 75%)}
+/* check drawn still (Minimal, reduced motion, or the check sparks switched off): spark glyphs on the king's corners, where the
+   piece never covers them, and one over each piece giving check. With the effects layer they circle instead (store.ts syncCheck) */
+.chkm{position:absolute;inset:0;z-index:2;pointer-events:none;font:600 calc(var(--s) * .036)/1 var(--fb),monospace;text-shadow:0 0 calc(var(--s)/90) currentColor}
+.chkm i{position:absolute;font-style:normal;translate:-50% -50%}
+.chkm i:nth-child(1){left:14%;top:14%}.chkm i:nth-child(2){left:87%;top:16%}.chkm i:nth-child(3){left:86%;top:86%}.chkm i:nth-child(4){left:15%;top:87%}
+.chkm.by i{left:50%;top:8%}
 /* move targets: small lit pixels; captures: a glowing bracket around the victim */
 .sq.mv::after{content:"";position:absolute;z-index:3;width:14%;height:14%;background:var(--lw);box-shadow:0 0 calc(var(--s)/45) var(--lw);opacity:.85}
 .sq.cap::after{content:"";position:absolute;z-index:3;inset:6%;border:calc(var(--s)/180 + 1px) solid color-mix(in srgb,var(--lw) 80%,transparent);box-shadow:0 0 calc(var(--s)/60) color-mix(in srgb,var(--lw) 60%,transparent),inset 0 0 calc(var(--s)/60) color-mix(in srgb,var(--lw) 40%,transparent)}
@@ -150,7 +155,6 @@ button.alt{background:color-mix(in srgb,var(--pb) 22%,transparent);border-color:
 .cbx{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink);min-height:44px;cursor:pointer;text-transform:none;letter-spacing:0}
 .cbx input{width:20px;height:20px;accent-color:var(--acc)}
 .frame{will-change:transform}
-.sq.chk::before{animation:pulse 1.1s ease-in-out infinite}
 .sq.hintsq::before{animation:pulse 1.2s ease-in-out 2}
 @keyframes pulse{50%{opacity:.45}}
 @keyframes fade{from{opacity:0}}@keyframes pop{from{transform:scale(.8);opacity:0}}
@@ -302,7 +306,7 @@ button.wide{width:100%}
 @media(prefers-reduced-motion:reduce){
   [data-slot=tabs-indicator],[data-slot=segmented-control-indicator],[data-slot=dialog-content],[data-slot=dialog-backdrop],[data-slot=tooltip-content]{transition:none}
   .searching{animation:none}.evalbar i{transition:none}
-  .sq.chk::before,.sq.hintsq::before{animation:none}
+  .sq.hintsq::before{animation:none}
   .tilt{transform:none;transition:none}#board .pc,.gx,.glow,.tilt .plan{translate:none;transition:none}}
 
 /* ---------- corner: mode button + board buttons + menu ---------- */
@@ -475,7 +479,7 @@ body.no-vig::after{display:none}
 .no-breathe #board .pc{animation:none}
 @media(prefers-reduced-motion:reduce){#board .pc{animation:none}}
 .no-tilt #board .pc,.no-tilt .gx,.no-tilt .glow,.no-tilt .tilt .plan{translate:none;transition:none}
-.no-pulse .sq.chk::before,.no-pulse .sq.hintsq::before{animation:none}
+.no-pulse .sq.hintsq::before{animation:none}
 .no-uianim [data-slot],.no-uianim .stage,.no-uianim .searching{transition:none!important;animation:none!important}
 .no-chip .modechip{display:none}
 @media(max-width:700px){.modechip{max-width:calc(100vw - 180px)}}
