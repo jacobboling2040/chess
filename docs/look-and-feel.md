@@ -52,7 +52,11 @@ Two levels, picked with one setting. **Lively** is the default.
 - **Gentle:** slow flicker, a steady trickle of embers, pieces breathing slowly, ground glyphs that occasionally shimmer. Ambient, never distracting.
 - **Lively** (default): visible flicker, more particles, glyph shimmer and pieces reacting a little to the pointer. A busier, more atmospheric scene. Piece breathing stays gentle.
 
-Both levels: motion stops when the tab is hidden, and reduced motion (the OS setting) turns all of it off. Move, capture, check and checkmate effects come later and follow the same level.
+Both levels: motion stops when the tab is hidden, and reduced motion (the OS setting) turns all of it off.
+
+Moment effects (`src/moments.ts`) follow the same level. Every move leaves a trace and a capture breaks the taken piece into the mood's own debris with a ring of floor light; check, checkmate, castling, promotion, en passant and the new-game intro follow (design: `docs/superpowers/specs/2026-12-09-moment-animations-design.md`). Gentle drops the plain-move trace and gusts and halves the debris; Lite also drops the floor light. Effects never make a move wait: the newest move wins and the smallest effects are shed first.
+
+**Exception to the light caps, for moment effects only:** during a moment effect, squares at the event (a ring, a ray, a climb, a flare on the king, victim or old square) may step up to bright for under half a second, in the event's colour, then fall back in steps. Never the whole board, and never for plain moves (a plain move's pulse stays within dim).
 
 ## Particles
 
@@ -93,6 +97,8 @@ Every effect has a switch, most have a slider, and all respect **Full / Lite / M
 
 - 2026-12-09: decided **every particle is a glyph** (the embers, sparks and motes built so far are soft dots and need redrawing as characters), and that a glowing particle lights the floor under it by one band. Chosen over a plain glyph and over a glyph with a fading trail.
 - 2026-12-09: each mood's air takes both sets of ideas put to the owner: the core particles at every motion level, the weather extras (gusts, drips, rare glowing ones) only when Lively. On a phone, Lite keeps the glyphs and drops the floor light first.
+
+- 2026-12-09: moment effects decided: every move leaves a trace (a plain move small, a capture bigger by what it takes, mate the one big moment); a capture breaks the victim into the mood's own debris; check draws a ray of light to the king and mate lets the dark fall; castling, promotion and en passant get a signature each; the new game builds the scene; newest move wins and the smallest effects are shed; Gentle drops decoration and Lite drops the floor light; event squares may flare to bright for under half a second. Plain moves and captures are built first.
 
 ## Open questions
 

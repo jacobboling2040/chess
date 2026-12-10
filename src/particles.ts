@@ -32,6 +32,9 @@ export interface ParticleKind {
   flicker?: number;
   /** only born while a gust blows */
   gustOnly?: boolean;
+  /** born on a ring this many squares around a burst's point, moving outward. Particles draw under the pieces, so debris
+      from a capture must start outside the piece standing there (about 0.83 of a square) or it is hidden */
+  radial?: number;
   /** when it dies, n of this kind (a KINDS id) are born where it was */
   then?: { kind: string; n: number };
 }
@@ -64,9 +67,19 @@ export const KINDS = {
   plankton: { glyphs: 'plank', colors: ['lw'], life: [6, 12], size: [.36, .44], alpha: .65, speed: [.03, .12], dir: 0, spread: Math.PI, gravity: 0, drag: .3, wobble: .2, wind: .15, light: .5, blink: { rate: .25, duty: .65 } },
   silt: { glyphs: 'silt', colors: ['gl'], life: [6, 12], size: [.36, .44], alpha: .4, speed: [.05, .12], dir: DOWN, spread: .4, gravity: .01, drag: .3, wobble: .1, wind: .2, lit: true },
   current: { glyphs: 'current', colors: ['gl'], life: [5, 9], size: [.4, .5], alpha: .4, speed: [.1, .25], dir: 0, spread: .3, gravity: 0, drag: .2, wobble: .2, wind: .8, lit: true },
-  // bursts (arrows, circles, move dots; piece 3's effects add theirs here)
+  // bursts (arrows, circles, move dots, and the move and capture effects of moments.ts)
   spark: { glyphs: 'spark', colors: ['lw'], life: [.25, .6], size: [.36, .44], alpha: .7, speed: [.6, 1.5], dir: UP, spread: Math.PI * .9, gravity: 1.6, drag: .6, wobble: 0 },
   mote: { glyphs: 'mote', colors: ['lw'], life: [.7, 1.5], size: [.36, .44], alpha: .7, speed: [.05, .25], dir: UP, spread: 1, gravity: -.1, drag: .4, wobble: .06 },
+  // a plain move (moments.ts): a little dust where the piece left, a puff where it landed
+  scuff: { glyphs: 'dust', colors: ['gl'], life: [.4, .8], size: [.3, .38], alpha: .55, speed: [.1, .3], dir: UP, spread: Math.PI, gravity: .3, drag: .6, wobble: 0, lit: true },
+  puff: { glyphs: 'splash', colors: ['gl', 'ink'], life: [.35, .7], size: [.3, .4], alpha: .6, speed: [.3, .6], dir: 0, spread: Math.PI, gravity: 0, drag: .8, wobble: 0, lit: true, radial: .35 },
+  // a capture: the victim breaks into its mood's debris (MOODS debris), thrown out past the capturing piece. They glow with
+  // nothing (no light): a burst lighting the floor would fight the capture's own ring of light
+  emberDebris: { glyphs: 'ember', colors: ['lw', 'lw', 'lb', '#ffd9a0'], life: [.7, 1.5], size: [.36, .5], alpha: .7, speed: [.5, 1.3], dir: 0, spread: .35, gravity: -.4, drag: .8, wobble: .05, wind: .2, lit: true, radial: .4 },
+  flakeDebris: { glyphs: 'flake', colors: ['ink', 'gl'], life: [.7, 1.5], size: [.34, .48], alpha: .7, speed: [.5, 1.3], dir: 0, spread: .35, gravity: .35, drag: .8, wobble: .1, wind: .2, lit: true, radial: .4 },
+  wispDebris: { glyphs: 'wisp', colors: ['gl', 'ink'], life: [.7, 1.5], size: [.36, .5], alpha: .6, speed: [.4, 1.1], dir: 0, spread: .35, gravity: -.25, drag: .8, wobble: .12, wind: .2, lit: true, radial: .4 },
+  sandDebris: { glyphs: 'dust', colors: ['gl', '#f0d8a8'], life: [.7, 1.5], size: [.36, .46], alpha: .65, speed: [.5, 1.3], dir: 0, spread: .35, gravity: .5, drag: .8, wobble: .04, wind: .2, lit: true, radial: .4 },
+  bubbleDebris: { glyphs: 'bubble', colors: ['ink', 'gl'], life: [.7, 1.5], size: [.32, .48], alpha: .65, speed: [.4, 1.1], dir: 0, spread: .35, gravity: -.6, drag: .8, wobble: .15, wind: .2, lit: true, radial: .4 },
 } as const satisfies Record<string, ParticleKind>;
 export type KindId = keyof typeof KINDS;
 
@@ -76,19 +89,21 @@ export interface MoodMix {
   kinds: { kind: KindId; w: number; tier: 'core' | 'extra' }[];
   wind: { dir: number; base: number; gusts: number };
   n: { lively: number; gentle: number; lite: number };
+  /** the kind a captured piece breaks into (moments.ts) */
+  debris: KindId;
 }
 const N = { lively: 40, gentle: 20, lite: 12 };
 
 export const MOODS = {
   forest: { kinds: [{ kind: 'ember', w: 1, tier: 'core' }, { kind: 'firefly', w: .8, tier: 'core' }, { kind: 'leaf', w: .7, tier: 'extra' }, { kind: 'pollen', w: .6, tier: 'extra' }],
-    wind: { dir: 0, base: .15, gusts: .3 }, n: N },
+    wind: { dir: 0, base: .15, gusts: .3 }, n: N, debris: 'emberDebris' },
   crypt: { kinds: [{ kind: 'wisp', w: 1, tier: 'core' }, { kind: 'dust', w: .8, tier: 'core' }, { kind: 'soulspark', w: .12, tier: 'extra' }, { kind: 'drip', w: .35, tier: 'extra' }, { kind: 'candle', w: .25, tier: 'extra' }],
-    wind: { dir: 0, base: 0, gusts: 0 }, n: N },
+    wind: { dir: 0, base: 0, gusts: 0 }, n: N, debris: 'wispDebris' },
   snowfield: { kinds: [{ kind: 'snow', w: 1, tier: 'core' }, { kind: 'streak', w: .6, tier: 'extra' }],
-    wind: { dir: .35, base: .5, gusts: .7 }, n: N },
+    wind: { dir: .35, base: .5, gusts: .7 }, n: N, debris: 'flakeDebris' },
   desert: { kinds: [{ kind: 'grit', w: 1, tier: 'core' }, { kind: 'sand', w: .5, tier: 'extra' }, { kind: 'heat', w: .5, tier: 'extra' }, { kind: 'windember', w: .08, tier: 'extra' }],
-    wind: { dir: .15, base: .6, gusts: .8 }, n: N },
+    wind: { dir: .15, base: .6, gusts: .8 }, n: N, debris: 'sandDebris' },
   sunken: { kinds: [{ kind: 'bubble', w: 1, tier: 'core' }, { kind: 'plankton', w: .8, tier: 'core' }, { kind: 'silt', w: .6, tier: 'extra' }, { kind: 'current', w: .4, tier: 'extra' }],
-    wind: { dir: .4, base: .08, gusts: .1 }, n: N },
+    wind: { dir: .4, base: .08, gusts: .1 }, n: N, debris: 'bubbleDebris' },
 } as const satisfies Record<string, MoodMix>;
 export type MoodId = keyof typeof MOODS;

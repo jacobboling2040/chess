@@ -13,8 +13,9 @@ import * as packs from './packs';
 import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
 import type { Db, DocHandle, Snap } from './online-db';
-import type { FxLayer, FxScene } from './fx';
-import type { KindId } from './particles';
+import type { FlashCell, FxLayer, FxScene } from './fx';
+import { MOODS, type KindId, type MoodId } from './particles';
+import { createBudget, momentOf, planFor, tierOf } from './moments';
 import { BRIGHT, lightBoard, type Extra, type LightMap, type PieceAt } from './lighting';
 import type { GameDoc, Mode, PlayerDoc, QueueDoc, QueueKind, RatingDoc, Result, SideChoice } from './types';
 
@@ -280,10 +281,17 @@ function slide(from: string, to: string, ms: number, fromDrop = false) {
   else if (st.light === 'follow') gl?.animate([{ transform: 'translate(calc(-50% + ' + dx + 'px),calc(-50% + ' + dy + 'px)) scale(1.15)', opacity: 1 }, { transform: 'translate(-50%,-50%) scale(1)' }],
     { duration: ms, easing: mv && typeof mv !== 'function' && mv.easing ? mv.easing : 'cubic-bezier(.22,.8,.3,1)' });
 }
+/** How long a move takes to land in the current style: a dropped piece starts where it was let go, so it travels no distance */
+function moveMs(m: Move, dropped: boolean) {
+  const dist = dropped ? 0 : Math.hypot(FILES.indexOf(m.from[0]!) - FILES.indexOf(m.to[0]!), Number(m.from[1]) - Number(m.to[1]));
+  return Math.round((170 + dist * 28) * 100 / S.cfg.speed * curAnim().durationScale);
+}
+/* when the move animateMove just played lands, for the moment effects; the callers that play live moves reset it first, so a
+   review step or a style replay can't leave a stale time behind */
+let landMs = 0;
 function animateMove(m: Move) {
   const dropped = !!drop && Date.now() - drop.t < 500; if (!dropped) drop = null;   // a stale drop (say, after the promotion dialog) is ignored
-  const dist = dropped ? 0 : Math.hypot(FILES.indexOf(m.from[0]!) - FILES.indexOf(m.to[0]!), Number(m.from[1]) - Number(m.to[1]));
-  const ms = Math.round((170 + dist * 28) * 100 / S.cfg.speed * curAnim().durationScale);
+  const ms = landMs = moveMs(m, dropped);
   if (m.captured && S.cfg.capfx) {
     const at = m.isEnPassant() ? m.to[0]! + m.from[1]! : m.to, g = geo(m.from, m.to);
     if (g) ghost(sqEl(at), other(m.color), m.captured, part(curAnim(), 'capture'), g.ctx, ms + 160);
@@ -322,7 +330,7 @@ export function tryMove(from: Square, to: Square, animate: boolean) {
   const ms = S.game.moves({ square: from, verbose: true }).filter(m => m.to === to);
   if (!ms.length) return false;
   if (ms.some(m => m.promotion)) { askPromo(from, to, animate); return true; }
-  const r = play(S.game, { from, to }); autoHide(); after(animate ? r : null); return true;
+  const r = play(S.game, { from, to }); autoHide(); after(animate ? r : null, r); return true;
 }
 /* ---------- premoves (vs Stockfish and online): queued on the opponent's turn, played one per turn when it comes back ---------- */
 /** The colour that may queue premoves right now, or null. */
@@ -369,7 +377,7 @@ function runPremove() {
     if (!m) { cancelAll(); render(); return; }
     S.premoves.shift(); bury([{ how: 'fire', pre: p, n: 1 }]);
     // no slide: the piece is already standing on its square as a ghost; Plan.tsx flashes it solid
-    play(S.game, { from: p.from, to: p.to, promotion: m.promotion }); after(null);
+    after(null, play(S.game, { from: p.from, to: p.to, promotion: m.promotion }));
   }, 30);
 }
 function resetPlan() { clearTimeout(preT); S.premoves = []; S.marks = []; S.drawing = null; S.gone = []; }
@@ -397,11 +405,14 @@ function askPromo(from: Square, to: Square, animate: boolean) {
   openDlg({ kind: 'promo', title: 'Promote your pawn', desc: 'Choose the piece it becomes. Esc cancels the move.', color: side() });
 }
 let flipTimer = 0;
-function after(anim: Anim) {
+/** A live move was just played. anim: the move to slide in (null when it isn't animated: a premove, some drops); played: the
+    move itself, for the moment effects, which play either way. */
+function after(anim: Anim, played: Anim = anim) {
   dropMarks();   // a move clears the arrows and circles
-  if (S.mode === 'online' && !net.applying) { S.viewPly = null; S.sel = null; checkOver(); render(anim); void push(); return; }
+  landMs = 0;
+  if (S.mode === 'online' && !net.applying) { S.viewPly = null; S.sel = null; checkOver(); render(anim); if (played) noteMove(played); void push(); return; }
   S.viewPly = null; S.sel = null; S.hintMove = null; S.hintTxt = '';
-  checkOver(); render(anim);
+  checkOver(); render(anim); if (played) noteMove(played);
   if (S.mode === 'local' && S.autoFlip && !S.over) {
     clearTimeout(flipTimer);
     const want = S.game.turn() === 'b';
@@ -687,7 +698,7 @@ function applyGame(snap: Snap<GameDoc>) {
       if (lastUci && mv.length === cur.length + 1 && cur.every((x, i) => x === mv[i])) r = play(S.game, fromUci(lastUci));
       if (!r) { const g = new Chess(); for (const x of mv) if (!play(g, fromUci(x))) break; S.game = g; resetPlan(); }
       S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; dropMarks();
-      checkOver(); render(r);
+      checkOver(); landMs = 0; render(r); if (r) noteMove(r);
       runPremove();
     } else { checkOver(); emit(); }
   } finally { net.applying = false; }
@@ -783,7 +794,7 @@ export function onDlgChange(open: boolean, v: unknown) {
   const kind = S.dlgOpen ? S.dlg?.kind : null; S.dlgOpen = false;
   if (kind === 'promo') {
     const pp = S.pendingPromo; S.pendingPromo = null;
-    if (pp && typeof v === 'string' && 'qrbn'.includes(v || '-')) { const r = play(S.game, { from: pp.from, to: pp.to, promotion: v }); autoHide(); after(pp.animate ? r : null); } else render();
+    if (pp && typeof v === 'string' && 'qrbn'.includes(v || '-')) { const r = play(S.game, { from: pp.from, to: pp.to, promotion: v }); autoHide(); after(pp.animate ? r : null, r); } else render();
   } else if (kind === 'over') {
     if (v === 'new') setTimeout(newGame);
     else if (v === 'again') { playAgain(net.game?.kind === 'ranked' ? 'ranked' : 'quick'); }
@@ -957,9 +968,49 @@ function extras(): Extra[] {
 }
 /** A burst of one of the registry's particles (particles.ts) from the effects layer, if it's running: 'spark' flicks up and falls, 'mote' drifts off. */
 export function fxBurst(at: Square, kind: KindId, n: number, col?: string) { if (fxLit()) fx?.burst(at, kind, n, col); }
-/* the hooks for the move and capture effects (docs/superpowers/specs/2026-12-09-ambiance-design.md): nothing calls them yet */
+/* the hooks the moment effects use (noteMove below; docs/superpowers/specs/2026-12-09-moment-animations-design.md). They do
+   nothing when the layer isn't running: the effects never start it themselves */
 export function fxCalm(level: number, ms?: number) { if (fx && !fxLost) fx.calm(level, ms); }
 export function fxGust(from: Square, dir: number, strength: number, ms?: number) { if (fx && !fxLost) fx.gust(from, dir, strength, ms); }
+const NO_FLASH = { end() { /* nothing started */ } };
+export function fxFlash(cells: FlashCell[]): { end(): void } { return fx && !fxLost ? fx.flash(cells) : NO_FLASH; }
+
+/* ---------- moment effects: every live move leaves a trace, a capture breaks the victim into the mood's debris ----------
+   moments.ts decides what each move gets and keeps fast play bounded (newest wins, the small stuff is shed); this plays it,
+   starting when the piece lands, and never holds up the game. */
+const budget = createBudget();
+const running = new Map<number, { timer: number; flashes: { end(): void }[] }>();
+function stopMoment(id: number, all: boolean) {
+  const r = running.get(id); if (!r) return;
+  // the newest move wins: an older move's light is cut to its end state, and one that hasn't landed yet never starts
+  clearTimeout(r.timer); for (const f of r.flashes) f.end(); r.flashes = [];
+  if (all) running.delete(id);
+}
+function noteMove(m: Move) {
+  const ms = landMs; landMs = 0;
+  if (!fx || fxLost || !mo('momentfx')) return;
+  const tier = tierOf({ lively: mo('lively'), lite: !S.cfg.hiq }), moment = momentOf(m), plan = planFor(moment, tier);
+  if (!plan.dust && !plan.puff && !plan.debris && !plan.gust && !plan.flashes.length) return;
+  const now = performance.now(), a = budget.admit(moment, tier, now, now + ms + plan.ms);
+  for (const x of a.cut) stopMoment(x.id, false);
+  for (const x of a.drop) stopMoment(x.id, true);
+  if (!a.ok) return;
+  const run = { timer: 0, flashes: [] as { end(): void }[] };
+  running.set(moment.id, run);
+  run.timer = window.setTimeout(() => {
+    setTimeout(() => running.delete(moment.id), plan.ms);
+    if (!fx || fxLost) return;
+    if (plan.dust) fx.burst(plan.dust.sq, 'scuff', plan.dust.n);
+    if (plan.puff) fx.burst(plan.puff.sq, 'puff', plan.puff.n);
+    if (plan.debris) {
+      const air = THEMES[S.theme]!.air, mood = Object.hasOwn(MOODS, air) ? MOODS[air as MoodId] : MOODS.forest;
+      fx.burst(plan.debris.sq, mood.debris, plan.debris.n);
+    }
+    // the floor light only plays where the stepped lighting is on; the debris plays either way
+    if (plan.flashes.length && mo('lighting')) { const col = lightCol(moment.color); run.flashes.push(fxFlash(plan.flashes.map(f => ({ ...f, col })))); }
+    if (plan.gust) fxGust(plan.gust.sq, 0, plan.gust.strength, plan.gust.ms);
+  }, ms);
+}
 /** Which ramp tier of ground glyphs a square shows (themes.RAMP), and whether it's in cold shade. lm: lightNow(), or null when
     the layer isn't drawing (tier 0, the plain look). */
 export function groundTier(lm: LightMap | null, sq: Square): { tier: number; cold: boolean } {
