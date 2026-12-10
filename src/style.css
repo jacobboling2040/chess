@@ -433,11 +433,12 @@ a.linkbtn{display:inline-flex;align-items:center}
 /* ---------- settings switched off ---------- */
 .no-coords .co{display:none}
 .no-targets .sq.mv::after,.no-targets .sq.cap::after{display:none}
-/* move dots (Settings › Motion › Animate move dots): they light up outward from the piece in steps (--rd), then pulse in a
+/* move dots (Settings › Motion › Animate move dots): they light up outward from the piece in steps (--rd), quickly (on a phone a
+   slower ripple read as input delay: the farthest dot is up within about a quarter of a second), then pulse in a
    slow stepped rhythm, each out of step (--pd). Size and colour only, no opacity or transforms: those would put the dots on
    their own compositor layers, which upsets the blended CSS piece lights. Hovering a target flares it (.hot, Board.tsx). */
-.sq.mv::after{animation:dotin .24s steps(3) backwards calc(var(--rd,0) * 55ms),dotpulse 1.8s steps(1) calc(var(--rd,0) * 55ms + var(--pd,0ms)) infinite}
-.sq.cap::after{animation:capin .24s steps(3) backwards calc(var(--rd,0) * 55ms),cappulse 1.8s steps(1) calc(var(--rd,0) * 55ms + var(--pd,0ms)) infinite}
+.sq.mv::after{animation:dotin .12s steps(2) backwards calc(var(--rd,0) * 18ms),dotpulse 1.8s steps(1) calc(var(--rd,0) * 18ms + var(--pd,0ms)) infinite}
+.sq.cap::after{animation:capin .12s steps(2) backwards calc(var(--rd,0) * 18ms),cappulse 1.8s steps(1) calc(var(--rd,0) * 18ms + var(--pd,0ms)) infinite}
 @keyframes dotin{from{width:0;height:0}}
 @keyframes capin{from{inset:50%}}
 @keyframes dotpulse{50%{background:color-mix(in srgb,var(--lw) 60%,transparent);box-shadow:0 0 calc(var(--s)/70) var(--lw)}}
