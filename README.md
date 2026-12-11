@@ -202,7 +202,7 @@ Run `npm run dev`, then open `http://localhost:5173/?emulator` in two browsers (
 With the same emulators, two checks cover sign-in and the database rules:
 
 ```sh
-npx firebase-tools emulators:exec --only auth,firestore --project demo-chess "node scripts/test-sign-in.mjs && node scripts/test-rules.mjs"
+npx firebase-tools emulators:exec --only auth,firestore --project demo-chess "node scripts/test-sign-in.mjs && node scripts/test-sign-in.mjs new && node scripts/test-rules.mjs"
 ```
 
 ### Test Lichess play without a Lichess account

@@ -1,5 +1,6 @@
-// Checks that connecting keeps a Google player signed in (src/online-db.ts), against the local emulators:
-//   npx firebase-tools emulators:exec --only auth,firestore --project demo-chess "node scripts/test-sign-in.mjs"
+// Checks that connecting keeps a Google player signed in (src/online-db.ts), against the local emulators.
+// Pass `new` to check a visitor with nothing saved instead. Both:
+//   npx firebase-tools emulators:exec --only auth,firestore --project demo-chess "node scripts/test-sign-in.mjs && node scripts/test-sign-in.mjs new"
 import assert from 'node:assert/strict';
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithCredential, GoogleAuthProvider } from 'firebase/auth';
@@ -7,6 +8,14 @@ import { connect } from '../src/online-db.ts';
 
 globalThis.location = { search: '?emulator' };
 const config = { apiKey: 'demo-key', projectId: 'demo-chess', authDomain: 'localhost' };
+
+if (process.argv[2] === 'new') {
+  const got = await connect(config);
+  assert.ok(got.uid, 'a visitor gets a player');
+  assert.equal(got.google, false, 'and it is an anonymous one');
+  console.log('new visitor ok');
+  process.exit(0);
+}
 
 // stands in for the sign-in a browser would have saved from last time
 const auth = getAuth(initializeApp(config));
