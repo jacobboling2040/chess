@@ -32,6 +32,17 @@ service cloud.firestore {
       allow write: if signedIn() && me() == uid;
     }
 
+    // A Google player's Lichess token, kept so it follows them to another device. It can play games as
+    // them, so nobody else may ever read it. Anonymous players have no other device to take it to.
+    match /lichess/{uid} {
+      function own() { return signedIn() && me() == uid && 'google.com' in request.auth.token.firebase.identities; }
+      function text(field, max) { return request.resource.data[field] is string && request.resource.data[field].size() <= max; }
+      allow get, delete: if own();
+      allow create, update: if own()
+        && request.resource.data.keys().hasOnly(['token', 'id', 'name'])
+        && text('token', 256) && text('id', 64) && text('name', 64);
+    }
+
     // Matchmaking queue: own entry; others may only set `game` when pairing
     match /queue/{uid} {
       allow read: if signedIn();
