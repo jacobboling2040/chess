@@ -12,11 +12,12 @@ import { fmtDelay } from './settings';
 import { cmdCtl, newCtl } from './controllers';
 import { NewGameOnline } from './Online';
 import { LichessNewGame } from './Lichess';
+import { PuzzleNewGame } from './Puzzles';
 import { Piece } from './Board';
 import { S, cmdCrumb, commandData, emit, ngSetMode, onDlgChange, onNewChange, runCmd, setCmdOpen, startNew } from './store';
 import type { Mode, SideChoice } from './types';
 
-const asMode = (v: string | null | undefined): Mode | null => v === 'ai' || v === 'local' || v === 'online' ? v : null;
+const asMode = (v: string | null | undefined): Mode | null => v === 'ai' || v === 'local' || v === 'online' || v === 'puzzle' ? v : null;
 const asSide = (v: string | null | undefined): SideChoice | null => v === 'w' || v === 'b' || v === 'r' ? v : null;
 const PROMO_NAMES = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' } as const;
 
@@ -33,6 +34,7 @@ export function NewGameDialog() {
           <SegmentedControlItem value="ai"><span className="ngi" aria-hidden="true">♚︎</span><b>Stockfish</b><small>Play the computer</small></SegmentedControlItem>
           <SegmentedControlItem value="local"><span className="ngi" aria-hidden="true">♞︎</span><b>Pass &amp; play</b><small>Two players, one screen</small></SegmentedControlItem>
           <SegmentedControlItem value="online"><span className="ngi" aria-hidden="true">♜︎</span><b>Online</b><small>Quick, ranked, lobbies</small></SegmentedControlItem>
+          <SegmentedControlItem value="puzzle"><span className="ngi" aria-hidden="true">♝︎</span><b>Puzzles</b><small>From Lichess</small></SegmentedControlItem>
         </SegmentedControl>
 
         {ng.mode === 'ai' && (
@@ -68,11 +70,12 @@ export function NewGameDialog() {
           </div>
         )}
         {ng.mode === 'online' && <><NewGameOnline /><LichessNewGame /></>}
+        {ng.mode === 'puzzle' && <PuzzleNewGame />}
 
         {ng.warn && <p className="warn">{ng.warn}</p>}
         <div className="row ngfoot">
           <DialogClose>Cancel</DialogClose>
-          {ng.mode !== 'online' && <button className="pri" onClick={startNew}>{ng.sure === 'start' ? 'Abandon and start' : 'Start game'}</button>}
+          {ng.mode !== 'online' && ng.mode !== 'puzzle' && <button className="pri" onClick={startNew}>{ng.sure === 'start' ? 'Abandon and start' : 'Start game'}</button>}
         </div>
       </DialogContent>
     </Dialog>
