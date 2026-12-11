@@ -71,7 +71,8 @@ Theme, difficulty and Rated are kept in this browser. Rated is on by default, as
 
 ## How it works
 
-- `src/puzzles.ts` (plain TypeScript, no board or store, loadable in Node like `lichess.ts`): types, the puzzle requests (`daily`, `next`, `byId`, `report`), `startOf` (the position and the opponent's last move from the puzzle's PGN and `initialPly`), `isRight` (a move matches the solution or mates), and the theme and difficulty lists.
+- `src/lichess.ts` gets the puzzle requests (`puzzleDaily`, `puzzleNext`, `puzzleById`, `puzzleReport`), since it owns the request queue and the token.
+- `src/puzzles.ts` (plain TypeScript, no board or store, loadable in Node like `lichess.ts`): `startOf` (the position and the opponent's last move from the puzzle's PGN and `initialPly`), `isRight` (a move matches the solution or mates), and the theme and difficulty lists.
 - `src/lichess.ts`: sign-in asks for `board:play puzzle:read puzzle:write`; `scopes()` asks `/api/token/test` which permissions the current token has, so an old token shows **Reconnect**. Requests go through its existing queue and rate-limit handling.
 - Results: `POST /api/puzzle/batch/mix` with `{ solutions: [{ id, win, rated }] }`. `ratingDiff` comes back in `rounds`. Sent once per puzzle, when it ends.
 - Without an account, the app remembers the last 200 puzzle IDs seen on this device and asks again (at most twice) when `next` returns one of them.
