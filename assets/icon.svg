@@ -1,4 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#4f46e5"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">C</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -0.5 16 16">
+  <!-- Knight from the Pixel piece set by therealqtpi (AGPLv3+), recoloured. See public/pieces/CREDITS.md. -->
+  <rect y="-0.5" width="16" height="16" rx="2.5" fill="#0a0d08"/>
+  <g shape-rendering="crispEdges">
+    <path stroke="#2a1c05" d="M4 1h4M4 2h1m3 0h3M5 3h1m5 0h1M4 4h1m7 0h1M3 5h1m8 0h1M2 6h1m5 0h1m3 0h1M2 7h1m2 0h3m4 0h1M3 8h2m2 0h1m4 0h1M6 9h1m5 0h1m-8 1h1m5 0h1m-8 1h1m6 0h1m-8 1h8m-9 1h1m8 0h1M3 14h10"/>
+    <path stroke="#fff3d4" d="M5 2h1m-1 9h1m-2 2h1"/>
+    <path stroke="#f5cf86" d="M6 2h1M6 3h1M5 4h1M4 5h1M3 6h1M3 7h1m4 0h1M8 8h1M7 9h1m-2 1h1m-1 1h1m-2 2h1"/>
+    <path stroke="#e3a447" d="M7 2h1M7 3h3M7 4h4M5 5h3m1 0h2M4 6h3m2 0h2M4 7h1m4 0h2M9 8h2M8 9h3m-4 1h3m-3 1h2m-3 2h3"/>
+    <path stroke="#b57d2c" d="M10 3h1m0 1h1M8 5h1m2 0h1M7 6h1m3 0h1m-1 1h1m-1 1h1m-1 1h1m-2 1h1m-2 1h2m-2 2h3"/>
+    <path stroke="#2a1c05" d="M6 4h1"/>
+  </g>
 </svg>
