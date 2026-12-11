@@ -43,6 +43,15 @@ service cloud.firestore {
         && text('token', 256) && text('id', 64) && text('name', 64);
     }
 
+    // A Google player's look and game choices, kept so they follow them to another device
+    match /settings/{uid} {
+      function own() { return signedIn() && me() == uid && 'google.com' in request.auth.token.firebase.identities; }
+      allow get, delete: if own();
+      allow create, update: if own()
+        && request.resource.data.keys().hasOnly(['data'])
+        && request.resource.data.data is string && request.resource.data.data.size() <= 8000;
+    }
+
     // Matchmaking queue: own entry; others may only set `game` when pairing
     match /queue/{uid} {
       allow read: if signedIn();

@@ -1,4 +1,4 @@
-// Checks the Firestore rules for lichess/{uid} against the local emulators:
+// Checks the Firestore rules for lichess/{uid} and settings/{uid} against the local emulators:
 //   npx firebase-tools emulators:exec --only auth,firestore --project demo-chess "node scripts/test-rules.mjs"
 import assert from 'node:assert/strict';
 
@@ -19,8 +19,8 @@ const google = sub => signUp('signInWithIdp', {
 
 const str = v => ({ stringValue: v });
 const good = { token: str('lio_abc'), id: str('rook'), name: str('Rook') };
-async function call(method, uid, user, fields) {
-  const res = await fetch(DOCS + 'lichess/' + uid, {
+async function call(method, uid, user, fields, col = 'lichess') {
+  const res = await fetch(DOCS + col + '/' + uid, {
     method,
     headers: { 'Content-Type': 'application/json', ...(user && { Authorization: 'Bearer ' + user.idToken }) },
     body: fields && JSON.stringify({ fields }),
@@ -54,4 +54,20 @@ const list = await fetch(DOCS + 'lichess', { headers: { Authorization: 'Bearer '
 assert.equal(list.status, 403, 'nobody lists the collection');
 
 assert.equal(await call('DELETE', owner.uid, owner), 200, 'owner deletes');
+const style = { data: str('{"theme":1}') };
+const settings = (method, user, fields) => call(method, owner.uid, user, fields, 'settings');
+assert.equal(await settings('PATCH', owner, style), 200, 'owner saves settings');
+assert.equal(await settings('GET', owner), 200, 'owner reads settings');
+for (const [who, user] of [['another player', other], ['an anonymous player', anon], ['a signed-out visitor', null]]) {
+  assert.equal(await settings('GET', user), 403, who + ' reads settings');
+  assert.equal(await settings('PATCH', user, style), 403, who + ' writes settings');
+  assert.equal(await settings('DELETE', user), 403, who + ' deletes settings');
+}
+assert.equal(await call('PATCH', anon.uid, anon, style, 'settings'), 403, 'anonymous saves their own settings');
+for (const [what, fields] of [
+  ['an extra field', { ...style, more: str('x') }],
+  ['no data', {}],
+  ['a number', { data: { integerValue: '1' } }],
+  ['too much', { data: str('x'.repeat(8001)) }],
+]) assert.equal(await settings('PATCH', owner, fields), 403, 'settings write with ' + what);
 console.log('rules ok');
