@@ -61,7 +61,7 @@ const ELO0 = 1200, STALE_Q = 5 * 60e3, IDLE_CLAIM = 3 * 60e3, ABORT_AFTER = 60e3
 export { ELO0, STALE_Q, IDLE_CLAIM, ABORT_AFTER };
 
 interface Net {
-  ok: boolean; started: boolean; msg: string; db: Db | null; uid: string | null; canWrite: boolean;
+  ok: boolean; started: boolean; msg: string; db: Db | null; uid: string | null; google: boolean; canWrite: boolean;
   names: Record<string, string>; myName: string | null; nameLoaded: boolean; renaming: boolean;
   rating: RatingDoc | null; ratingLoaded: boolean;
   gid: string | null; ref: DocHandle<GameDoc> | null; game: GameDoc | null; my: Color | null; unsubG: (() => void) | null;
@@ -102,7 +102,7 @@ export const S = {
   newOpen: false, cmdOpen: false, cmdPages: [] as string[], cmdQuery: '',
   ng: { mode: 'ai' as Mode, side: 'w' as SideChoice, lvl: 4, delay: 0, flip: true, sure: '' as string, warn: '' },
   net: {
-    ok: false, started: false, msg: '', db: null, uid: null, canWrite: true, names: {}, myName: null, nameLoaded: false, renaming: false,
+    ok: false, started: false, msg: '', db: null, uid: null, google: false, canWrite: true, names: {}, myName: null, nameLoaded: false, renaming: false,
     rating: null, ratingLoaded: false, gid: null, ref: null, game: null, my: null, unsubG: null, first: false, applying: false, busy: false,
     queue: null, qList: [], qUnsub: null, qTimer: 0, tick: 0, all: [], board: [], rated: {}, saved: null, osec: 'games',
   } as Net,
@@ -569,10 +569,11 @@ export async function netInit() {
   if (new URLSearchParams(location.search).has('emulator') && !cfg.apiKey) cfg = { apiKey: 'demo-key', projectId: 'demo-chess', authDomain: 'localhost' };
   if (!cfg.apiKey || !cfg.projectId) { net.msg = 'Online play is not set up yet: add your Firebase config to src/firebase-config.ts (see README).'; return emit(); }
   let db: Db, uid: string;
-  try { const m = await import('./online-db'); ({ db, uid } = await m.connect(cfg)); net.uid = uid; }
+  try { const m = await import('./online-db'); ({ db, uid, google: net.google } = await m.connect(cfg)); net.uid = uid; fb = m; }
   catch (e) { net.started = false; net.msg = 'Could not connect to the game server' + (errCode(e) ? ' (' + errCode(e) + ')' : '') + '. Check your connection, then open Online again.'; return emit(); }
   net.db = db;
   net.ok = true; net.msg = '';
+  liAccountSync();
   db.doc<PlayerDoc>('players/' + uid).onSnapshot(s => {
     const n = s.exists && s.data()?.name; net.myName = typeof n === 'string' && n ? n : null; net.nameLoaded = true; emit();
   }, () => { net.nameLoaded = true; emit(); });
@@ -596,6 +597,38 @@ export async function netInit() {
   emit();
 }
 export const myRating = () => num(net.rating?.rating, ELO0);
+
+/* ----- account: an optional Google sign-in on top of the anonymous one ----- */
+let fb: typeof import('./online-db') | null = null;
+const ACCOUNT = 'sf-chess-account';   // carried across the reload that follows signing in or out
+function reloadAs(why: 'signin' | 'signout') {
+  saveGid(null);   // the open game may belong to the player we just stopped being
+  try { sessionStorage.setItem(ACCOUNT, why); } catch { /* storage blocked */ }
+  location.reload();
+}
+export function accountSignIn() {
+  // reloading would lose an unfinished game
+  guard('signin', () => {
+    // nothing may be awaited before this: the pop-up has to open from the click itself
+    fb?.signInGoogle().then(() => { liRemember(LI_PENDING, 'signin'); reloadAs('signin'); }, (e: unknown) => {
+      const code = errCode(e);
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+      oMsg(code === 'auth/popup-blocked' ? 'Your browser blocked the Google window. Allow pop-ups and try again.'
+        : 'Could not sign in' + (code ? ' (' + code + ')' : '') + '.');
+    });
+  });
+}
+export function accountSignOut() {
+  guard('signout', () => {
+    fb?.signOutAccount().then(() => { lc.forgetHere(); liRemember(LI_PENDING, null); reloadAs('signout'); }, () => oMsg('Could not sign out.'));
+  });
+}
+/** After that reload, show Online again. */
+function accountBoot() {
+  let why = '';
+  try { why = sessionStorage.getItem(ACCOUNT) ?? ''; sessionStorage.removeItem(ACCOUNT); } catch { /* storage blocked */ }
+  if (why) openNew('online');
+}
 
 /* ----- matchmaking ----- */
 export async function joinQueue(kind: QueueKind) {
@@ -843,18 +876,56 @@ export function liConnect() {
 }
 export function liDisconnect() {
   if (li.search) liEndSearch('');
+  // remembered in case the account can't be reached now: the next sync removes that copy
+  const token = lc.session()?.token;
+  if (token) liRemember(LI_DEAD, token);
+  liRemember(LI_PENDING, null);
+  liQueue(async () => {
+    const doc = liDoc();
+    if (doc) await doc.delete().catch(() => liMsg('Could not remove Lichess from your account.'));
+  });
   lc.disconnect()
     .then(() => { li.msg = ''; }, (e: unknown) => {
       li.msg = e instanceof lc.LiError && e.status === 401 ? '' : 'Lichess could not be reached. Remove access at lichess.org/account/oauth/token.';
     })
     .finally(() => { li.me = lc.session(); emit(); });
 }
+/* The account's copy of the Lichess sign-in. localStorage stays the one lichess.ts reads; this only copies it. */
+const LI_PENDING = 'sf-chess-li-pending';   // why the next sync happens, kept until one succeeds
+const LI_DEAD = 'sf-chess-li-dead';         // a token that no longer works and mustn't come back from the account
+function liRemember(key: string, v: string | null) { try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* storage blocked */ } }
+const liRecall = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const liDoc = () => net.google && net.db && net.uid ? net.db.doc<lc.Session>('lichess/' + net.uid) : null;
+// one at a time, so a sync can't put back what a disconnect is removing
+let liTail: Promise<unknown> = Promise.resolve();
+function liQueue(fn: () => Promise<void>) { liTail = liTail.then(fn).catch(() => {}); }
+function liAccountSync() {
+  liQueue(async () => {
+    const doc = liDoc();
+    if (!doc) return;
+    try {
+      const snap = await doc.get();
+      let account = snap.exists ? snap.data() ?? null : null;
+      if (account && account.token === liRecall(LI_DEAD)) { await doc.delete(); account = null; }
+      // read the device only now: a connect may have finished while we waited
+      const pending = liRecall(LI_PENDING), device = lc.session();
+      const action = lc.syncAction(pending === 'signin' || pending === 'connected' ? pending : 'open', device, account);
+      if (action === 'push' && device) await doc.set(device);
+      // never swap accounts under a game or a search
+      else if (action === 'pull' && account && !li.search && !liLive()) lc.adopt(account);
+      liRemember(LI_PENDING, null);
+      li.me = lc.session(); emit();
+    } catch { liMsg(lc.session() ? "Lichess is connected here but wasn't saved to your account." : 'Could not check your account for Lichess. Reload to try again.'); }
+  });
+}
+lc.onRejected(token => { liRemember(LI_DEAD, token); liAccountSync(); });
 /** Back from lichess.org: finish signing in and reopen the pane the player left from. */
 async function liBoot() {
   const r = await lc.finishSignIn();
   if (r === 'none') return;
   li.me = lc.session();
   li.msg = r === 'ok' ? '' : r === 'denied' ? "Lichess wasn't connected." : 'Could not connect to Lichess. Try again.';
+  if (r === 'ok') { liRemember(LI_PENDING, 'connected'); liAccountSync(); }
   openNew('online');
 }
 
@@ -1670,3 +1741,4 @@ export function cmdCrumb() {
 
 setMode(S.mode, true);
 void liBoot();
+accountBoot();
