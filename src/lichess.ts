@@ -17,6 +17,12 @@ export type LiGameEvent =
   | { type: 'opponentGone'; gone: boolean; claimWinInSeconds?: number }
   | { type: 'chatLine' };
 export interface LiGameInfo { gameId: string; color: LiColor; speed: string; variant: { key: string }; compat?: { board?: boolean }; ratingDiff?: number }
+/** A puzzle as Lichess sends it. `initialPly` is the index of the opponent's move that sets it up; `solution` alternates
+    the solver's moves and the opponent's replies, starting with the solver's. */
+export interface LiPuzzle {
+  game: { id: string; pgn: string };
+  puzzle: { id: string; rating: number; plays: number; initialPly: number; solution: string[]; themes: string[] };
+}
 export type LiEvent = { type: 'gameStart' | 'gameFinish'; game: LiGameInfo } | { type: 'challenge' | 'challengeCanceled' | 'challengeDeclined' };
 export interface LiPerf { rating: number; prov?: boolean }
 export type LiSpeed = 'rapid' | 'classical';
@@ -140,7 +146,8 @@ export const limitText = (e: LiError, now: number): string =>
 const asked = (path: string) =>
   path === '/api/board/seek' ? 'the search' : path === '/api/stream/event' ? 'the wait for an opponent'
   : path === '/api/account/playing' ? 'the check for games in progress' : path === '/api/account' ? 'the rating check' : path.startsWith('/api/board/game/stream/') ? 'the game connection'
-  : path.startsWith('/api/board/game/') ? 'your game action' : 'the sign-in';
+  : path.startsWith('/api/board/game/') ? 'your game action' : path.startsWith('/api/puzzle/batch') ? 'the puzzle result'
+  : path.startsWith('/api/puzzle/') ? 'the puzzle' : 'the sign-in';
 async function reason(res: Response): Promise<string> {
   const text = await res.text().catch(() => '');
   try { const { error } = JSON.parse(text) as { error?: unknown }; return typeof error === 'string' ? error : ''; }
@@ -148,9 +155,10 @@ async function reason(res: Response): Promise<string> {
 }
 
 let limited: LiError | null = null;
-async function send(path: string, init: RequestInit): Promise<Response> {
+/** anon: leave the token off, for requests anyone may make that an older token isn't allowed to. */
+async function send(path: string, init: RequestInit, anon = false): Promise<Response> {
   if (limited && Date.now() < limited.until) throw limited;   // Lichess asks for a full minute of quiet
-  const token = session()?.token, headers = new Headers(init.headers);
+  const token = anon ? undefined : session()?.token, headers = new Headers(init.headers);
   if (token) headers.set('Authorization', 'Bearer ' + token);
   const res = await fetch(host + path, { ...init, headers });
   if (res.ok) return res;
@@ -165,8 +173,8 @@ async function send(path: string, init: RequestInit): Promise<Response> {
 
 // Lichess asks for one request at a time (open streams aside)
 let queue: Promise<unknown> = Promise.resolve();
-function request<T>(path: string, init: RequestInit, read: (r: Response) => Promise<T>): Promise<T> {
-  const run = queue.then(async () => read(await send(path, { ...init, signal: AbortSignal.timeout(10000) })));
+function request<T>(path: string, init: RequestInit, read: (r: Response) => Promise<T>, anon = false): Promise<T> {
+  const run = queue.then(async () => read(await send(path, { ...init, signal: AbortSignal.timeout(10000) }, anon)));
   queue = run.catch(() => {});
   return run;
 }
@@ -226,6 +234,40 @@ export const draw = (id: string, yes: boolean) => post(id, 'draw/' + (yes ? 'yes
 export const declineTakeback = (id: string) => post(id, 'takeback/no');
 export const claimVictory = (id: string) => post(id, 'claim-victory');
 
+/* ---------- puzzles: anyone may load them; saving a result needs puzzle:write ---------- */
+const asPuzzle = async (r: Response) => (await r.json()) as LiPuzzle;
+export const puzzleDaily = () => request('/api/puzzle/daily', {}, asPuzzle, true);
+export const puzzleById = (id: string) => request('/api/puzzle/' + encodeURIComponent(id), {}, asPuzzle, true);
+/** auth: send the token, so Lichess skips puzzles the player has seen and sets difficulty from their rating. */
+export function puzzleNext(o: { angle?: string; difficulty?: string; auth: boolean }) {
+  const q = new URLSearchParams();
+  if (o.angle && o.angle !== 'mix') q.set('angle', o.angle);
+  if (o.difficulty && o.difficulty !== 'normal') q.set('difficulty', o.difficulty);
+  return request('/api/puzzle/next' + (q.size ? '?' + q : ''), {}, asPuzzle, !o.auth);
+}
+/** Saves one finished puzzle to the player's Lichess history. Returns the rating change, or null when it didn't count. */
+export const puzzleReport = (r: { id: string; win: boolean; rated: boolean }) =>
+  request('/api/puzzle/batch/mix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ solutions: [r] }) },
+    async res => ((await res.json()) as { rounds?: { ratingDiff?: number }[] }).rounds?.[0]?.ratingDiff ?? null);
+
+// a token's permissions don't change, so ask once per token per page
+const scopeCache = new Map<string, Promise<string[]>>();
+/** What the current token may do. Tokens from before puzzles may only play games. */
+export function scopes(): Promise<string[]> {
+  const token = session()?.token;
+  if (!token) return Promise.resolve([]);
+  let p = scopeCache.get(token);
+  if (!p) {
+    p = request('/api/token/test', { method: 'POST', body: token }, async r => {
+      const t = ((await r.json()) as Record<string, { scopes?: string } | null>)[token];
+      return t?.scopes ? t.scopes.split(',') : [];
+    }, true);
+    p.catch(() => scopeCache.delete(token));   // ask again next time
+    scopeCache.set(token, p);
+  }
+  return p;
+}
+
 /* ---------- sign-in: OAuth with PKCE, which needs no server and no app registration ---------- */
 const CLIENT_ID = 'jacobboling2040.github.io/chess';
 const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -239,7 +281,7 @@ export async function beginSignIn() {
   sessionStorage.setItem(OAUTH, JSON.stringify({ verifier, state, redirect }));
   const challenge = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
   location.assign(host + '/oauth?' + new URLSearchParams({
-    response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirect, scope: 'board:play',
+    response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirect, scope: 'board:play puzzle:read puzzle:write',
     code_challenge_method: 'S256', code_challenge: challenge, state,
   }));
 }

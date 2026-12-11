@@ -14,10 +14,11 @@ import { cmdCtl, menuCtl, newCtl, tipCtl } from './controllers';
 import { OnlineGame, OnlinePanel } from './Online';
 import { AnimPicker, PiecesPanel } from './Packs';
 import {
-  S, act, applyPreset, colOf, copyPgn, curPreset, emit, goto, hintOff, isMac, modeLabel, resetAll, remote, resetColors, save, setAmt, setColor,
+  S, act, applyPreset, colOf, copyPgn, curPreset, emit, goto, hintOff, isMac, modeLabel, noHelp, resetAll, resetColors, save, setAmt, setColor,
   setFlag, setMenu, showView, statusText, undoOff, pickMood,
 } from './store';
 import { LichessGame } from './Lichess';
+import { PuzzleCard } from './Puzzles';
 import { IssuesView } from './Issues';
 import { BackIcon, ChevronRight, CloseIcon, FirstIcon, GearIcon, HintIcon, IssueIcon, LastIcon, NextIcon, PlusIcon, PrevIcon, UndoIcon } from './icons';
 
@@ -30,12 +31,14 @@ function Moves() {
     const mv = ref.current; if (!mv) return;
     if (S.viewPly === null) mv.scrollTop = mv.scrollHeight; else mv.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
   });
-  const cell = (i: number) => {
-    const m = full[i];
-    return m ? <span key={'m' + i} data-ply={i + 1} className={i === n - 1 ? 'cur' : undefined} onClick={() => goto(i + 1)}>{m.san}</span> : <span key={'m' + i} />;
+  // a puzzle can start with Black to move: leave White's first cell empty and number from the position's own move
+  const off = full[0]?.color === 'b' ? 1 : 0, first = full[0] ? Number(full[0].before.split(' ')[5]) || 1 : 1;
+  const cell = (j: number) => {
+    const i = j - off, m = full[i];
+    return m ? <span key={'m' + j} data-ply={i + 1} className={i === n - 1 ? 'cur' : undefined} onClick={() => goto(i + 1)}>{m.san}</span> : <span key={'m' + j} />;
   };
   const rows = [];
-  for (let i = 0; i < full.length; i += 2) rows.push(<span key={'n' + i} className="n">{i / 2 + 1}.</span>, cell(i), cell(i + 1));
+  for (let j = 0; j < full.length + off; j += 2) rows.push(<span key={'n' + j} className="n">{first + j / 2}.</span>, cell(j), cell(j + 1));
   return <div className="moves" ref={ref}>{rows.length ? rows : <span className="empty">Moves will appear here.</span>}</div>;
 }
 
@@ -55,7 +58,7 @@ function NavButton({ tip, label, off, onPress, children }: { tip: string; label:
 }
 
 function MainView() {
-  const full = S.game.history(), n = S.viewPly ?? full.length, online = S.mode === 'online', away = remote();
+  const full = S.game.history(), n = S.viewPly ?? full.length, online = S.mode === 'online', away = noHelp();
   return (
     <div className="view">
       <div className="sheethead">
@@ -86,6 +89,7 @@ function MainView() {
       </div>
       {online && <OnlineGame />}
       {S.mode === 'lichess' && <LichessGame />}
+      {S.mode === 'puzzle' && <PuzzleCard />}
 
       <Tabs value={S.tab} onValueChange={v => { if (v) { S.tab = v; emit(); } }}>
         <TabsList aria-label="Panel">

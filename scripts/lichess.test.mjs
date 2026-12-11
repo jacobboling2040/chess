@@ -1,7 +1,7 @@
 // Checks for src/lichess.ts. Run: node --test scripts/lichess.test.mjs (Node 26 loads the .ts file directly)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { adopt, onRejected, syncAction, clockMs, clockSince, eventStream, fmtClock, gameStream, limitText, perfs, playable, playing, replay, resign, resultOf, seek, seekBody, session, speedOf, useHost } from '../src/lichess.ts';
+import { adopt, onRejected, syncAction, clockMs, clockSince, eventStream, fmtClock, forgetHere, gameStream, limitText, perfs, playable, playing, puzzleById, puzzleDaily, puzzleNext, puzzleReport, replay, resign, resultOf, scopes, seek, seekBody, session, speedOf, useHost } from '../src/lichess.ts';
 import { startFake } from './fake-lichess.mjs';
 
 const store = new Map();
@@ -149,6 +149,43 @@ test('a rejected token is reported, so the account copy can go too', async () =>
   assert.deepEqual(gone, ['fake-token']);
   assert.equal(session(), null);
 });
+/* ---------- puzzles (before the 429 test, which leaves the client waiting a minute) ---------- */
+const seenBy = async () => (await fetch(fake.url + '/_fake/puzzles')).json();
+test('scopes: what the token may do, and nothing without one', async () => {
+  await fresh();
+  assert.ok((await scopes()).includes('puzzle:write'));
+  forgetHere();
+  assert.deepEqual(await scopes(), []);
+});
+test('scopes: a token from before puzzles has only board:play', async () => {
+  await fresh();
+  await post('/_fake/old-token');
+  store.set('sf-chess-li-session', JSON.stringify({ token: 'old-token', id: 'tester', name: 'Tester' }));
+  assert.deepEqual(await scopes(), ['board:play']);
+});
+test('puzzles load without a sign-in, and without the token when asked', async () => {
+  await fresh();
+  const d = await puzzleDaily();
+  assert.equal(d.puzzle.initialPly, 10);
+  assert.deepEqual(d.puzzle.solution, ['g2e4', 'c4e2', 'd4f3']);
+  assert.equal((await puzzleById(d.puzzle.id)).puzzle.id, d.puzzle.id);
+  await puzzleNext({ angle: 'fork', difficulty: 'harder', auth: false });
+  await puzzleNext({ auth: true });
+  const seen = await seenBy();
+  assert.deepEqual(seen.map(x => [x.path, x.auth]), [
+    ['/api/puzzle/daily', false], ['/api/puzzle/' + d.puzzle.id, false],
+    ['/api/puzzle/next?angle=fork&difficulty=harder', false], ['/api/puzzle/next', true]]);
+});
+test('puzzleReport sends one result and returns the rating change', async () => {
+  await fresh();
+  assert.equal(await puzzleReport({ id: 'Pz001', win: true, rated: true }), 9);
+  assert.equal(await puzzleReport({ id: 'Pz001', win: false, rated: false }), -9);
+  const sent = (await seenBy()).filter(x => x.path.startsWith('/api/puzzle/batch'));
+  assert.deepEqual(sent.map(x => [x.path, x.auth, JSON.parse(x.body)]), [
+    ['/api/puzzle/batch/mix', true, { solutions: [{ id: 'Pz001', win: true, rated: true }] }],
+    ['/api/puzzle/batch/mix', true, { solutions: [{ id: 'Pz001', win: false, rated: false }] }]]);
+});
+
 test('after 429 nothing more is sent', async () => {
   await fresh();
   await post('/_fake/rate-limit');
