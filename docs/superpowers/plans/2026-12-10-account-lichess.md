@@ -45,8 +45,8 @@
 
 - [x] **Step 1:** Confirm the live rules equal `firestore.rules` on `main`. If they differ, stop and show the owner.
 - [x] **Step 2:** `firebase deploy --only firestore:rules --project chess-eaef2`
-- [ ] **Step 3:** Enable Google sign-in with `firebase deploy --only auth` and a config file kept outside the repo (it holds the support email, which players see).
-- [ ] **Step 4:** Confirm `jacobboling2040.github.io` is an authorized domain and Google is enabled.
+- [x] **Step 3:** Enable Google sign-in with `firebase deploy --only auth` and a config file kept outside the repo (it holds the support email, which players see).
+- [x] **Step 4:** Confirm `jacobboling2040.github.io` is an authorized domain and Google is enabled.
 
 ### Task 3: Sign in and out
 
