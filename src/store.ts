@@ -10,7 +10,7 @@ import { THEMES, THEME_VARS, TIERS, buildGround } from './themes';
 import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, defaultFlag, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName, isSynced, mergeStyle, styleAction, styleCfg } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
 import * as lc from './lichess';
-import { isRight, seenAdd, startOf, type Difficulty, DIFFICULTIES } from './puzzles';
+import { isRight, reportOf, seenAdd, startOf, type Difficulty, DIFFICULTIES } from './puzzles';
 import * as packs from './packs';
 import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
@@ -80,11 +80,12 @@ interface Lichess {
 }
 const liIdle = { search: null, gid: null, full: null, state: null, pending: null, claimAt: null, ratingDiff: null };
 
-/** perm: 'ok' when results can be saved to Lichess, 'old' for a connection from before puzzles, 'none' when not connected. */
+/** perm: 'ok' when results can be saved to Lichess, 'old' for a connection from before puzzles, 'none' when not connected,
+    'checking' while we ask Lichess, 'unknown' when Lichess couldn't say. Results are sent only on 'ok'. */
 interface Puzzles {
   p: lc.LiPuzzle | null; daily: boolean; step: number; my: Color; busy: boolean;
   state: 'idle' | 'loading' | 'solving' | 'done' | 'error'; failed: boolean; diff: number | null; msg: string;
-  angle: string; difficulty: Difficulty; rated: boolean; perm: 'none' | 'old' | 'ok';
+  angle: string; difficulty: Difficulty; rated: boolean; perm: 'none' | 'old' | 'ok' | 'checking' | 'unknown';
 }
 
 export type View = 'main' | 'settings' | 'issues';
@@ -1245,7 +1246,7 @@ function liLabel() {
 /* ---------- puzzles: the Lichess daily puzzle and random ones (requests: lichess.ts, rules: puzzles.ts) ---------- */
 const pz = S.pz;
 const PZ_KEY = 'sf-chess-pz';
-interface PzSaved { angle?: unknown; difficulty?: unknown; rated?: unknown; id?: string; daily?: boolean; reported?: string; seen?: string[] }
+interface PzSaved { angle?: unknown; difficulty?: unknown; rated?: unknown; id?: string; daily?: boolean; reported?: string[]; seen?: string[] }
 let pzSaved: PzSaved = {};
 try { pzSaved = Object(JSON.parse(localStorage.getItem(PZ_KEY) ?? '{}')) as PzSaved; } catch { /* defaults */ }
 if (typeof pzSaved.angle === 'string') pz.angle = pzSaved.angle;
@@ -1263,10 +1264,11 @@ export function pzSetRated(v: boolean) { pz.rated = v; pzSave({}); emit(); }
 function pzPerm() {
   const token = lc.session()?.token;
   if (!token) { if (pz.perm !== 'none') { pz.perm = 'none'; emit(); } return; }
+  if (pz.perm !== 'ok' && pz.perm !== 'old') pz.perm = 'checking';
   lc.scopes().then(sc => {
     if (lc.session()?.token !== token) return;
     pz.perm = sc.includes('puzzle:write') ? 'ok' : 'old'; emit();
-  }, () => {});
+  }, () => { if (lc.session()?.token === token) { pz.perm = 'unknown'; emit(); } });
 }
 
 // pzGen moves on with every puzzle and mode switch, so a late reply or timer does nothing
@@ -1314,7 +1316,7 @@ function pzMoved(m: Move) {
   const want = pzWant();
   if (pz.state !== 'solving' || !want) return;
   if (!isRight(m.before, uciOf(m), want)) {
-    pz.failed = true; pz.busy = true; pz.msg = "That's not the move. Try again."; emit();
+    pzFail(); pz.busy = true; pz.msg = "That's not the move. Try again."; emit();
     pzLater(600, () => { pz.busy = false; S.game.undo(); render(); });
     return;
   }
@@ -1326,12 +1328,21 @@ function pzMoved(m: Move) {
 function pzDone() {
   const p = pz.p; if (!p) return;
   pz.state = 'done'; pz.busy = false; S.over = true; S.hintMove = null;
+  S.overText = pz.failed ? '✗ Puzzle failed' : '✓ Solved';
   emit();
-  // once per puzzle: a reload replays it, but Lichess has its result already
-  if (pz.perm !== 'ok' || pzSaved.reported === p.puzzle.id) return;
-  pzSave({ reported: p.puzzle.id });
+  if (!pz.failed) pzReport(true);
+}
+/** The first mistake, hint or look at the solution: the puzzle is failed, and Lichess hears so now. */
+function pzFail() { if (pz.failed) return; pz.failed = true; pzReport(false); }
+function pzReport(win: boolean) {
+  const p = pz.p;
+  if (!p || pz.perm !== 'ok') return;
+  // once per puzzle, ever: a reload or a second try at the daily puzzle sends nothing
+  const r = reportOf(Array.isArray(pzSaved.reported) ? pzSaved.reported : [], p.puzzle.id, win);
+  if (!r.send) return;
+  pzSave({ reported: r.reported });
   const gen = pzGen;
-  lc.puzzleReport({ id: p.puzzle.id, win: !pz.failed, rated: pz.rated }).then(d => {
+  lc.puzzleReport({ ...r.send, rated: pz.rated }).then(d => {
     if (gen === pzGen) { pz.diff = d; emit(); }
   }, (e: unknown) => { if (gen === pzGen) { pz.msg = liErrText(e, "Lichess didn't save this result."); emit(); } });
 }
@@ -1349,14 +1360,14 @@ export const pzRetry = () => pzLoad(pzLast);
 export function pzHint() {
   const want = pzWant();
   if (!pzCanMove() || !want) return;
-  pz.failed = true;
+  pzFail();
   S.hintMove = want.slice(0, 2) + want.slice(0, 2);   // the board lights both squares of a hint: here, just the piece's
   emit();
 }
 /** Plays the rest of the line, a move at a time. */
 export function pzSolution() {
   if (pz.state !== 'solving' || pz.busy) return;
-  pz.failed = true; pz.busy = true; pz.msg = ''; S.hintMove = null; S.viewPly = null;
+  pzFail(); pz.busy = true; pz.msg = ''; S.hintMove = null; S.viewPly = null;
   const next = () => {
     const u = pzWant();
     if (!u) { pzDone(); return; }

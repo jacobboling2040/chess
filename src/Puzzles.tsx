@@ -11,7 +11,10 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 function Account() {
   const me = S.li.me;
   if (!me) return <p className="mute ngwho">Not saved to Lichess. <button className="linkbtn" onClick={liConnect}>Connect Lichess to save results</button></p>;
+  if (pz.perm === 'checking') return <p className="mute ngwho">Checking your Lichess connection…</p>;
+  if (pz.perm === 'unknown') return <p className="mute ngwho">Lichess couldn't be reached, so results aren't saved. <button className="linkbtn" onClick={liConnect}>Connect again</button></p>;
   if (pz.perm === 'old') return <p className="mute ngwho">Lichess is connected for games only. <button className="linkbtn" onClick={liConnect}>Reconnect Lichess to save puzzle results</button></p>;
+  if (pz.perm !== 'ok') return null;
   return <p className="mute ngwho">Solving as <b>{me.name}</b>. Results go to your Lichess puzzle history.</p>;
 }
 

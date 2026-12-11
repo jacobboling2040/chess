@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { DIFFICULTIES, THEMES, isRight, seenAdd, startOf } from '../src/puzzles.ts';
+import { DIFFICULTIES, THEMES, isRight, reportOf, seenAdd, startOf } from '../src/puzzles.ts';
 import { PUZZLE } from './fake-lichess.mjs';
 
 test('startOf: the position before the opponent sets the puzzle up, that move, and who solves', () => {
@@ -35,4 +35,13 @@ test('the lists start with the defaults', () => {
   assert.equal(THEMES[0].key, 'mix');
   assert.ok(THEMES.length >= 12);
   assert.deepEqual(DIFFICULTIES, ['easiest', 'easier', 'normal', 'harder', 'hardest']);
+});
+test('reportOf: a puzzle is sent once, a failure the moment it happens', () => {
+  let r = reportOf([], 'a', false);
+  assert.deepEqual(r.send, { id: 'a', win: false });
+  assert.equal(reportOf(r.reported, 'a', true).send, null);      // solving it after the mistake sends nothing more
+  r = reportOf(r.reported, 'b', true);
+  assert.deepEqual(r.send, { id: 'b', win: true });
+  r = reportOf(r.reported, 'c', true);
+  assert.equal(reportOf(r.reported, 'a', true).send, null);      // still remembered after others: never sent twice
 });

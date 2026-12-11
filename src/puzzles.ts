@@ -24,6 +24,13 @@ export function isRight(fen: string, uci: string, want: string): boolean {
 /** Puzzles seen on this device, newest last, so a player without an account isn't handed the same one again soon. */
 export const seenAdd = (list: string[], id: string): string[] => [...list.filter(x => x !== id), id].slice(-200);
 
+/** What to send to Lichess, if anything. As on lichess.org, a puzzle's result is sent once: a failure the moment it
+    happens (so moving on doesn't dodge it), a win when it's solved cleanly. `reported` keeps the last 200 sent. */
+export function reportOf(reported: string[], id: string, win: boolean): { send: { id: string; win: boolean } | null; reported: string[] } {
+  if (reported.includes(id)) return { send: null, reported };
+  return { send: { id, win }, reported: seenAdd(reported, id) };
+}
+
 // Lichess's own theme keys ("angles"), the common ones
 export const THEMES = [
   { key: 'mix', name: 'Any' }, { key: 'mateIn1', name: 'Mate in 1' }, { key: 'mateIn2', name: 'Mate in 2' },
