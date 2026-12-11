@@ -185,7 +185,6 @@ export function OnlinePanel() {
   </>;
 }
 
-/** The Online pane of the New game dialog. */
 /** Optional sign-in, so the rating and Lichess connection follow the player. Not offered mid-game: it reloads the page. */
 function AccountRow() {
   const busy = !!net.queue || !!S.li.search || liLive() || !!(net.game && !net.game.result && net.my);
@@ -194,6 +193,7 @@ function AccountRow() {
   return <div className="acct"><button onClick={accountSignIn}>Sign in with Google</button><p className="mute">Keeps your rating and Lichess connection on all your devices.</p></div>;
 }
 
+/** The Online pane of the New game dialog. */
 export function NewGameOnline() {
   let body;
   if (!net.ok || !net.nameLoaded) body = net.msg ? null : <p className="mute">Connecting…</p>;
