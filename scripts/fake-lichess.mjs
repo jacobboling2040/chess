@@ -121,7 +121,7 @@ export function startFake(port = 8765) {
       if (flags.revoked || req.headers.authorization !== 'Bearer ' + TOKEN) return json({ error: 'No such token' }, 401);
       if (flags.rateLimit) { flags.rateLimit = false; return json({ error: 'Too many requests' }, 429); }
       if (path === '/api/token') return res.writeHead(204).end();
-      if (path === '/api/account') return json({ id: 'tester', username: 'Tester' });
+      if (path === '/api/account') return json({ id: 'tester', username: 'Tester', perfs: { rapid: { rating: 1500, prov: false, games: 12 }, classical: { rating: 1620, prov: true, games: 3 } } });
       if (path === '/api/account/playing') return json({ nbMyTurn: 0, nowPlaying: live() ? [info()] : [] });
       if (path === '/api/stream/event') {
         endAll(events); open(events);   // Lichess keeps one event stream per token

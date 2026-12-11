@@ -18,6 +18,9 @@ export type LiGameEvent =
   | { type: 'chatLine' };
 export interface LiGameInfo { gameId: string; color: LiColor; speed: string; variant: { key: string }; compat?: { board?: boolean }; ratingDiff?: number }
 export type LiEvent = { type: 'gameStart' | 'gameFinish'; game: LiGameInfo } | { type: 'challenge' | 'challengeCanceled' | 'challengeDeclined' };
+export interface LiPerf { rating: number; prov?: boolean }
+export type LiSpeed = 'rapid' | 'classical';
+export type LiPerfs = Partial<Record<LiSpeed, LiPerf>>;
 
 /* ---------- pure helpers ---------- */
 // Rapid and Classical only: Lichess doesn't let apps like this one seek anything faster
@@ -27,6 +30,12 @@ export type TimeChoice = typeof TIME_CHOICES[number];
 export function seekBody(time: TimeChoice, rated: boolean): URLSearchParams {
   const [minutes = '10', increment = '0'] = time.split('+');
   return new URLSearchParams({ rated: String(rated), time: minutes, increment });
+}
+
+/** Which rating a time control plays for: Lichess counts 40 moves' worth of increment, and 25 minutes or more is classical. */
+export function speedOf(time: TimeChoice): LiSpeed {
+  const [minutes = '10', increment = '0'] = time.split('+');
+  return Number(minutes) * 60 + 40 * Number(increment) < 1500 ? 'rapid' : 'classical';
 }
 
 /** A live game this app can show and play. The ongoing-games list has no `compat`, so go by speed there. */
@@ -130,7 +139,7 @@ export const limitText = (e: LiError, now: number): string =>
 
 const asked = (path: string) =>
   path === '/api/board/seek' ? 'the search' : path === '/api/stream/event' ? 'the wait for an opponent'
-  : path === '/api/account/playing' ? 'the check for games in progress' : path.startsWith('/api/board/game/stream/') ? 'the game connection'
+  : path === '/api/account/playing' ? 'the check for games in progress' : path === '/api/account' ? 'the rating check' : path.startsWith('/api/board/game/stream/') ? 'the game connection'
   : path.startsWith('/api/board/game/') ? 'your game action' : 'the sign-in';
 async function reason(res: Response): Promise<string> {
   const text = await res.text().catch(() => '');
@@ -203,6 +212,12 @@ export const seek = (time: TimeChoice, rated: boolean, signal: AbortSignal) =>
   stream('/api/board/seek', { signal }, { method: 'POST', body: seekBody(time, rated) });
 
 export const playing = () => request('/api/account/playing', {}, async r => ((await r.json()) as { nowPlaying?: LiGameInfo[] }).nowPlaying ?? []);
+/** The player's current ratings. The token's scope doesn't matter for this. */
+export const perfs = () => request('/api/account', {}, async r => {
+  const p = ((await r.json()) as { perfs?: Record<string, LiPerf | undefined> }).perfs ?? {}, out: LiPerfs = {};
+  for (const k of ['rapid', 'classical'] as const) { const v = p[k]; if (typeof v?.rating === 'number') out[k] = { rating: v.rating, prov: v.prov === true }; }
+  return out;
+});
 const post = (id: string, what: string) => request('/api/board/game/' + encodeURIComponent(id) + '/' + what, { method: 'POST' }, done);
 export const move = (id: string, uci: string) => post(id, 'move/' + uci);
 export const resign = (id: string) => post(id, 'resign');

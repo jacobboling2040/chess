@@ -68,6 +68,8 @@ vs Stockfish and Pass & play work with no setup. Quick play, Ranked and lobbies 
 - **Play on Lichess** (**New game → Online**): a game against a Lichess player, on this app's board. Choose 10+0, 10+5, 15+10, 30+0 or 30+20, and whether it's **Rated**.
   - The first time, **Connect Lichess to play** takes you to lichess.org to approve the app. Quick play, Ranked and lobbies never need a Lichess account.
   - These are real Lichess games on your account: they appear in your history, rated ones change your rating, and Lichess's rules apply. There's no **Hint** or **Take back**, and takeback requests are declined.
+  - Once connected, the pane shows your Lichess **Rapid** and **Classical** ratings, with the one the chosen time control plays for in bold. A `?` means Lichess still counts it as provisional.
+  - After a rated game, the result shows your rating before and after, and the change: `1500 → 1508 (+8)`.
   - The plates show both clocks. The menu has **Offer draw**, **Resign** (or **Abort** before both sides have moved), **Claim win** if your opponent leaves, and **View on lichess.org**. There's no chat.
   - Reloading returns you to the game. Your clock keeps running while you're away.
   - **Disconnect** (same section) removes the app's access, and removes it from your account if you're signed in.
