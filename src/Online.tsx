@@ -190,7 +190,7 @@ function AccountRow() {
   const busy = !!net.queue || !!S.li.search || liLive() || !!(net.game && !net.game.result && net.my);
   if (net.google) return <p className="mute ngwho">Signed in with Google {!busy && <button className="linkbtn" onClick={accountSignOut}>Sign out</button>}</p>;
   if (busy) return null;
-  return <div className="acct"><button onClick={accountSignIn}>Sign in with Google</button><p className="mute">Keeps your rating and Lichess connection on all your devices.</p></div>;
+  return <div className="acct"><button onClick={accountSignIn}>Sign in with Google</button><p className="mute">Keeps your rating, Lichess connection and style on all your devices.</p></div>;
 }
 
 /** The Online pane of the New game dialog. */

@@ -7,7 +7,7 @@ import type { CommandData } from '@ui-sdk/react/command';
 import { startEngine } from './engine';
 import { LEVELS, level, levelLabel } from './levels';
 import { THEMES, THEME_VARS, TIERS, buildGround } from './themes';
-import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, defaultFlag, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName } from './settings';
+import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, defaultFlag, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName, isSynced, mergeStyle, styleAction, styleCfg } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
 import * as lc from './lichess';
 import * as packs from './packs';
@@ -124,7 +124,68 @@ try {
 } catch { /* corrupted settings: use defaults */ }
 export const save = () => {
   try { localStorage.setItem('sf-chess', JSON.stringify({ lvl: S.lvl, side: S.choice, mode: S.mode, autoFlip: S.autoFlip, theme: S.theme, cfg: S.cfg } satisfies Saved)); } catch { /* storage blocked */ }
+  styleChanged();
 };
+function remember(key: string, v: string | null) { try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* storage blocked */ } }
+function recall(key: string) { try { return localStorage.getItem(key); } catch { return null; } }
+
+/* ---------- the style that follows a signed-in player (which settings those are: settings.ts) ---------- */
+const GOOGLE = 'sf-chess-google';            // set while this device is signed in, so it connects at startup
+const STYLE_DIRTY = 'sf-chess-style-dirty';  // changed here and not yet saved to the account
+let styleDoc: DocHandle<{ data: string }> | null = null, styleSynced = false, styleTimer = 0, lastStyle = '';
+const styleText = () => JSON.stringify({ theme: S.theme, lvl: S.lvl, side: S.choice, autoFlip: S.autoFlip, time: S.li.time, rated: S.li.rated, cfg: styleCfg(S.cfg) });
+function styleChanged() {
+  const now = styleText();
+  if (!lastStyle || now === lastStyle) return;   // a device-only setting, or still starting up
+  lastStyle = now;
+  if (!recall(GOOGLE)) return;
+  remember(STYLE_DIRTY, '1');
+  clearTimeout(styleTimer);
+  styleTimer = window.setTimeout(stylePush, 800);   // a colour picker fires all the way along a drag
+}
+function stylePush() {
+  if (!styleSynced || !styleDoc) return;   // the first read decides; until then the flag holds the change
+  const data = styleText();
+  styleDoc.set({ data }).then(() => { if (data === styleText()) remember(STYLE_DIRTY, null); }, () => {});
+}
+/** Once per page, for a signed-in player: take the account's style, or save ours to it. */
+function styleConnect(db: Db, uid: string) {
+  if (styleDoc) return;
+  const doc = styleDoc = db.doc<{ data: string }>('settings/' + uid);
+  doc.get().then(snap => {
+    const data = snap.exists ? snap.data()?.data : undefined;
+    styleSynced = true;
+    // the flag is read only now: a change may have been made while we waited
+    if (styleAction(!!data, !!recall(STYLE_DIRTY)) === 'push') stylePush();
+    else if (data) styleApply(data);
+  }).catch(() => { styleDoc = null; });
+}
+function styleApply(data: string) {
+  let a: Record<string, unknown>;
+  try { a = Object(JSON.parse(data)) as Record<string, unknown>; } catch { return; }
+  S.cfg = mergeStyle(S.cfg, a.cfg);
+  if (typeof a.theme === 'number' && a.theme >= 0) S.theme = a.theme;
+  // Stockfish keeps its strength in the middle of a game
+  const midGame = S.mode === 'ai' && S.game.history().length > 0 && !S.over, lvl = Number(a.lvl);
+  if (!midGame && lvl >= 1 && lvl <= 10) { S.lvl = Math.round(lvl); if (!S.searching) applyLevel(); }
+  if (a.side === 'w' || a.side === 'b' || a.side === 'r') S.choice = a.side;
+  if (typeof a.autoFlip === 'boolean') S.autoFlip = a.autoFlip;
+  if (isTimeChoice(a.time)) S.li.time = a.time;
+  if (typeof a.rated === 'boolean') S.li.rated = a.rated;
+  // an open New game dialog holds copies, which would undo this on Start
+  Object.assign(S.ng, { side: S.choice, lvl: S.lvl, delay: S.cfg.sfDelay, flip: S.autoFlip });
+  applyTheme(S.theme); applyCfg();
+  lastStyle = styleText();   // what we just took isn't a change of ours
+  save(); liSave(); emit();
+}
+/** A signed-in device connects at startup, so its style arrives without opening Online. */
+async function styleBoot() {
+  if (!recall(GOOGLE)) return;
+  try {
+    const c = await (await import('./online-db')).connect(fbConfig());
+    if (c.google) styleConnect(c.db, c.uid); else remember(GOOGLE, null);
+  } catch { /* offline: opening Online tries again */ }
+}
 try { net.saved = localStorage.getItem('sf-chess-game'); } catch { /* storage blocked */ }
 
 /* ---------- engine ---------- */
@@ -563,16 +624,22 @@ export async function saveName(v: string) {
   } catch { oMsg('Could not save your nickname.'); }
 }
 
+// an unconfigured copy of the app can still use the local emulators
+function fbConfig() {
+  return new URLSearchParams(location.search).has('emulator') && !FIREBASE_CONFIG.apiKey ? { apiKey: 'demo-key', projectId: 'demo-chess', authDomain: 'localhost' } : FIREBASE_CONFIG;
+}
+
 export async function netInit() {
   if (net.started) return; net.started = true; net.msg = 'Connecting…'; emit();
-  let cfg = FIREBASE_CONFIG;
-  if (new URLSearchParams(location.search).has('emulator') && !cfg.apiKey) cfg = { apiKey: 'demo-key', projectId: 'demo-chess', authDomain: 'localhost' };
+  const cfg = fbConfig();
   if (!cfg.apiKey || !cfg.projectId) { net.msg = 'Online play is not set up yet: add your Firebase config to src/firebase-config.ts (see README).'; return emit(); }
   let db: Db, uid: string;
   try { const m = await import('./online-db'); ({ db, uid, google: net.google } = await m.connect(cfg)); net.uid = uid; fb = m; }
   catch (e) { net.started = false; net.msg = 'Could not connect to the game server' + (errCode(e) ? ' (' + errCode(e) + ')' : '') + '. Check your connection, then open Online again.'; return emit(); }
   net.db = db;
   net.ok = true; net.msg = '';
+  remember(GOOGLE, net.google ? '1' : null);
+  if (net.google) styleConnect(db, uid);
   liAccountSync();
   db.doc<PlayerDoc>('players/' + uid).onSnapshot(s => {
     const n = s.exists && s.data()?.name; net.myName = typeof n === 'string' && n ? n : null; net.nameLoaded = true; emit();
@@ -610,7 +677,7 @@ export function accountSignIn() {
   // reloading would lose an unfinished game
   guard('signin', () => {
     // nothing may be awaited before this: the pop-up has to open from the click itself
-    fb?.signInGoogle().then(() => { liRemember(LI_PENDING, 'signin'); reloadAs('signin'); }, (e: unknown) => {
+    fb?.signInGoogle().then(() => { remember(GOOGLE, '1'); remember(STYLE_DIRTY, null); remember(LI_PENDING, 'signin'); reloadAs('signin'); }, (e: unknown) => {
       const code = errCode(e);
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
       oMsg(code === 'auth/popup-blocked' ? 'Your browser blocked the Google window. Allow pop-ups and try again.'
@@ -620,7 +687,7 @@ export function accountSignIn() {
 }
 export function accountSignOut() {
   guard('signout', () => {
-    fb?.signOutAccount().then(() => { lc.forgetHere(); liRemember(LI_PENDING, null); reloadAs('signout'); }, () => oMsg('Could not sign out.'));
+    fb?.signOutAccount().then(() => { lc.forgetHere(); remember(LI_PENDING, null); remember(GOOGLE, null); remember(STYLE_DIRTY, null); reloadAs('signout'); }, () => oMsg('Could not sign out.'));
   });
 }
 /** After that reload, show Online again. */
@@ -863,7 +930,10 @@ try {
   if (isTimeChoice(s.time)) li.time = s.time;
   li.rated = s.rated === true;
 } catch { /* defaults */ }
-const liSave = () => { try { localStorage.setItem('sf-chess-li', JSON.stringify({ time: li.time, rated: li.rated })); } catch { /* storage blocked */ } };
+const liSave = () => {
+  try { localStorage.setItem('sf-chess-li', JSON.stringify({ time: li.time, rated: li.rated })); } catch { /* storage blocked */ }
+  styleChanged();
+};
 export function liSetTime(t: lc.TimeChoice) { li.time = t; liSave(); emit(); }
 export function liSetRated(v: boolean) { li.rated = v; liSave(); emit(); }
 const liMsg = (t: string) => { li.msg = t; emit(); };
@@ -878,8 +948,8 @@ export function liDisconnect() {
   if (li.search) liEndSearch('');
   // remembered in case the account can't be reached now: the next sync removes that copy
   const token = lc.session()?.token;
-  if (token) liRemember(LI_DEAD, token);
-  liRemember(LI_PENDING, null);
+  if (token) remember(LI_DEAD, token);
+  remember(LI_PENDING, null);
   liQueue(async () => {
     const doc = liDoc();
     if (doc) await doc.delete().catch(() => liMsg('Could not remove Lichess from your account.'));
@@ -893,8 +963,6 @@ export function liDisconnect() {
 /* The account's copy of the Lichess sign-in. localStorage stays the one lichess.ts reads; this only copies it. */
 const LI_PENDING = 'sf-chess-li-pending';   // why the next sync happens, kept until one succeeds
 const LI_DEAD = 'sf-chess-li-dead';         // a token that no longer works and mustn't come back from the account
-function liRemember(key: string, v: string | null) { try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* storage blocked */ } }
-const liRecall = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const liDoc = () => net.google && net.db && net.uid ? net.db.doc<lc.Session>('lichess/' + net.uid) : null;
 // one at a time, so a sync can't put back what a disconnect is removing
 let liTail: Promise<unknown> = Promise.resolve();
@@ -906,26 +974,26 @@ function liAccountSync() {
     try {
       const snap = await doc.get();
       let account = snap.exists ? snap.data() ?? null : null;
-      if (account && account.token === liRecall(LI_DEAD)) { await doc.delete(); account = null; }
+      if (account && account.token === recall(LI_DEAD)) { await doc.delete(); account = null; }
       // read the device only now: a connect may have finished while we waited
-      const pending = liRecall(LI_PENDING), device = lc.session();
+      const pending = recall(LI_PENDING), device = lc.session();
       const action = lc.syncAction(pending === 'signin' || pending === 'connected' ? pending : 'open', device, account);
       if (action === 'push' && device) await doc.set(device);
       // never swap accounts under a game or a search
       else if (action === 'pull' && account && !li.search && !liLive()) lc.adopt(account);
-      liRemember(LI_PENDING, null);
+      remember(LI_PENDING, null);
       li.me = lc.session(); emit();
     } catch { liMsg(lc.session() ? "Lichess is connected here but wasn't saved to your account." : 'Could not check your account for Lichess. Reload to try again.'); }
   });
 }
-lc.onRejected(token => { liRemember(LI_DEAD, token); liAccountSync(); });
+lc.onRejected(token => { remember(LI_DEAD, token); liAccountSync(); });
 /** Back from lichess.org: finish signing in and reopen the pane the player left from. */
 async function liBoot() {
   const r = await lc.finishSignIn();
   if (r === 'none') return;
   li.me = lc.session();
   li.msg = r === 'ok' ? '' : r === 'denied' ? "Lichess wasn't connected." : 'Could not connect to Lichess. Try again.';
-  if (r === 'ok') { liRemember(LI_PENDING, 'connected'); liAccountSync(); }
+  if (r === 'ok') { remember(LI_PENDING, 'connected'); liAccountSync(); }
   openNew('online');
 }
 
@@ -1215,8 +1283,9 @@ export function applyCfg() {
   st.setProperty('--tiltk', pct(cfg.tiltAmt)); st.setProperty('--cornerop', pct(cfg.cornerOp));
   if (!mo('tilt')) tiltTo(0, 0);
 }
-export const curPreset = () => (Object.keys(PRESETS) as PresetName[]).find(p => FLAG_KEYS.every(k => S.cfg[k] === (PRESETS[p][k] ?? defaultFlag(k))));
-export function applyPreset(p: PresetName) { for (const k of FLAG_KEYS) S.cfg[k] = PRESETS[p][k] ?? defaultFlag(k); applyCfg(); save(); emit(); }
+// presets are about how heavy the game is to draw, so they leave the choices that follow the player alone
+export const curPreset = () => (Object.keys(PRESETS) as PresetName[]).find(p => FLAG_KEYS.every(k => isSynced(k) || S.cfg[k] === (PRESETS[p][k] ?? defaultFlag(k))));
+export function applyPreset(p: PresetName) { for (const k of FLAG_KEYS) if (!isSynced(k)) S.cfg[k] = PRESETS[p][k] ?? defaultFlag(k); applyCfg(); save(); emit(); }
 export function setFlag(k: FlagKey, v: boolean) { if (S.cfg[k] === v) return; S.cfg[k] = v; applyCfg(); save(); emit(); }
 export function setAmt(k: keyof Cfg, v: number) { if (S.cfg[k] === v) return; (S.cfg as Record<string, unknown>)[k] = v; applyCfg(); emit(); }
 export function resetAll() { S.cfg = defaultCfg(); applyTheme(0); applyCfg(); applyPieces(); save(); emit(); }
@@ -1739,6 +1808,8 @@ export function cmdCrumb() {
   return it ? '> ' + it.label.replace('…', '') + ' >' : '>';
 }
 
+lastStyle = styleText();
 setMode(S.mode, true);
 void liBoot();
 accountBoot();
+void styleBoot();

@@ -118,6 +118,21 @@ export function loadCfg(saved: unknown, legacyFx: unknown): Cfg {
   return cfg;
 }
 
+/* What follows a signed-in player: taste and game choices. Everything else is about one screen (sizes, effects,
+   layout) and stays on the device, so a phone going Lite doesn't take the laptop with it. */
+export const SYNC_FLAGS: readonly FlagKey[] = ['coords', 'targets', 'lastmv', 'evalbar', 'plates', 'caps', 'confirm'];
+export const isSynced = (k: FlagKey) => SYNC_FLAGS.includes(k);
+const SYNC_CFG: readonly (keyof Cfg)[] = [...SYNC_FLAGS, 'sfDelay', 'colors', 'pieces', 'pieceTint', 'anim', 'animV'];
+export const styleCfg = (cfg: Cfg): Partial<Cfg> => Object.fromEntries(SYNC_CFG.map(k => [k, cfg[k]]));
+/** The device's settings with the account's style on top, checked like any saved settings. */
+export function mergeStyle(device: Cfg, account: unknown): Cfg {
+  if (!account || typeof account !== 'object') return device;
+  const a = account as Record<string, unknown>, merged: Record<string, unknown> = { ...device };
+  for (const k of SYNC_CFG) if (typeof a[k] === typeof device[k]) merged[k] = a[k];
+  return loadCfg(merged, undefined);
+}
+export const styleAction = (accountHas: boolean, changedHere: boolean): 'push' | 'pull' => !accountHas || changedHere ? 'push' : 'pull';
+
 /* colours you can override one by one on top of the mood; the rest of the palette follows the mood */
 export const COLS: readonly [ColorKey, string][] = [
   ['lt', 'Light squares'], ['dk', 'Dark squares'], ['gl', 'Glyphs and coordinates'], ['pw', 'White pieces'], ['pb', 'Black pieces'],
