@@ -1,7 +1,7 @@
 // Checks for src/lichess.ts. Run: node --test scripts/lichess.test.mjs (Node 26 loads the .ts file directly)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { adopt, onRejected, syncAction, clockMs, clockSince, eventStream, fmtClock, forgetHere, gameStream, limitText, playable, playing, puzzleById, puzzleDaily, puzzleNext, puzzleReport, replay, resign, resultOf, scopes, seek, seekBody, session, useHost } from '../src/lichess.ts';
+import { adopt, onRejected, syncAction, clockMs, clockSince, eventStream, fmtClock, forgetHere, gameStream, limitText, perfs, playable, playing, puzzleById, puzzleDaily, puzzleNext, puzzleReport, replay, resign, resultOf, scopes, seek, seekBody, session, speedOf, useHost } from '../src/lichess.ts';
 import { startFake } from './fake-lichess.mjs';
 
 const store = new Map();
@@ -13,6 +13,9 @@ Object.defineProperty(globalThis, 'localStorage', {
 test('seekBody sends minutes, seconds and rated', () => {
   const b = seekBody('15+10', true);
   assert.deepEqual([b.get('time'), b.get('increment'), b.get('rated')], ['15', '10', 'true']);
+});
+test('speedOf: which rating each time control plays for', () => {
+  assert.deepEqual(['10+0', '10+5', '15+10', '30+0', '30+20'].map(speedOf), ['rapid', 'rapid', 'rapid', 'classical', 'classical']);
 });
 test('playable: standard real-time games Lichess lets us play', () => {
   const g = { gameId: 'a', color: 'white', speed: 'rapid', variant: { key: 'standard' } };
@@ -126,6 +129,10 @@ test('a stream the server closes resolves', async () => {
   await until(() => seen.length > 0);
   assert.equal(seen[0].type, 'gameFull');
   await post('/_fake/drop'); await o;
+});
+test('perfs reads the rapid and classical ratings', async () => {
+  await fresh();
+  assert.deepEqual(await perfs(), { rapid: { rating: 1500, prov: false }, classical: { rating: 1620, prov: true } });
 });
 test('a revoked token forgets the session', async () => {
   await fresh();

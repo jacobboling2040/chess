@@ -77,6 +77,7 @@ interface Lichess {
   search: { since: number } | null; gid: string | null; my: Color; full: lc.LiGameFull | null;
   state: lc.LiState | null; stateAt: number;
   pending: string | null; claimAt: number | null; ratingDiff: number | null;
+  perfs: lc.LiPerfs | null; perfsAt: number;
 }
 const liIdle = { search: null, gid: null, full: null, state: null, pending: null, claimAt: null, ratingDiff: null };
 
@@ -115,7 +116,7 @@ export const S = {
     rating: null, ratingLoaded: false, gid: null, ref: null, game: null, my: null, unsubG: null, first: false, applying: false, busy: false,
     queue: null, qList: [], qUnsub: null, qTimer: 0, tick: 0, all: [], board: [], rated: {}, saved: null, osec: 'games',
   } as Net,
-  li: { ...liIdle, me: lc.session(), time: '10+0', rated: false, msg: '', my: 'w', stateAt: 0 } as Lichess,
+  li: { ...liIdle, me: lc.session(), time: '10+0', rated: false, msg: '', my: 'w', stateAt: 0, perfs: null, perfsAt: 0 } as Lichess,
   pz: { p: null, daily: false, step: 0, my: 'w', busy: false, state: 'idle', failed: false, diff: null, msg: '', angle: 'mix', difficulty: 'normal', rated: true, perm: 'none' } as Puzzles,
 };
 const net = S.net;
@@ -985,7 +986,14 @@ export function liDisconnect() {
     .then(() => { li.msg = ''; }, (e: unknown) => {
       li.msg = e instanceof lc.LiError && e.status === 401 ? '' : 'Lichess could not be reached. Remove access at lichess.org/account/oauth/token.';
     })
-    .finally(() => { li.me = lc.session(); pzPerm(); emit(); });
+    .finally(() => { li.me = lc.session(); li.perfs = null; li.perfsAt = 0; pzPerm(); emit(); });
+}
+/** Fetch the player's ratings, at most every 30 seconds unless `force`d. Failing quietly is fine: they're only shown. */
+export function liRatings(force = false) {
+  const me = li.me?.id;
+  if (!me || (!force && Date.now() - li.perfsAt < 30000)) return;
+  li.perfsAt = Date.now();
+  lc.perfs().then(p => { if (li.me?.id === me) { li.perfs = p; emit(); } }, () => { li.perfsAt = 0; });
 }
 /* The account's copy of the Lichess sign-in. localStorage stays the one lichess.ts reads; this only copies it. */
 const LI_PENDING = 'sf-chess-li-pending';   // why the next sync happens, kept until one succeeds
@@ -1029,7 +1037,14 @@ async function liBoot() {
 let liSeekCtl: AbortController | null = null, liEvents: AbortController | null = null, liGame: AbortController | null = null, liGen = 0;
 export const liLive = () => !!li.gid && (!li.state || li.state.status === 'started' || li.state.status === 'created');
 const liCanMove = () => liLive() && !!li.state && S.game.turn() === li.my && !li.pending;
-const ratingText = (n: number | null) => n === null ? '' : ' · rating ' + (n >= 0 ? '+' : '') + n;
+/** My rating before this game, as Lichess sent it with the game. */
+const liRatingBefore = () => li.full?.[li.my === 'w' ? 'white' : 'black'].rating ?? null;
+/** "1500 → 1508 (+8)", or just "+8" when the rating before isn't known. */
+export function liRatingChange(n: number): string {
+  const was = liRatingBefore(), d = (n >= 0 ? '+' : '') + n;
+  return was === null ? d : was + ' → ' + (was + n) + ' (' + d + ')';
+}
+const ratingText = (n: number | null) => n === null ? '' : ' · rating ' + liRatingChange(n);
 
 function liErrText(e: unknown, fallback: string) {
   if (!(e instanceof lc.LiError)) return fallback;
@@ -1125,6 +1140,8 @@ function liEvent(e: lc.LiEvent) {
   else if (e.type === 'gameFinish' && e.game.gameId === li.gid) {
     li.ratingDiff = e.game.ratingDiff ?? null; liEvents?.abort();
     if (S.dlg?.kind === 'over' && li.ratingDiff !== null && !S.dlg.desc.includes(' · rating ')) S.dlg = { ...S.dlg, desc: S.dlg.desc + ratingText(li.ratingDiff) };
+    // Lichess can take a moment to file the new rating under the account
+    if (e.game.ratingDiff !== undefined) setTimeout(() => liRatings(true), 2000);
     emit();
   }
 }

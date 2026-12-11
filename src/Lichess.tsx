@@ -2,14 +2,15 @@ import { useEffect, useState } from 'react';
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import type { Color } from 'chess.js';
-import { TIME_CHOICES, clockMs, fmtClock, resultOf } from './lichess';
+import { TIME_CHOICES, clockMs, fmtClock, resultOf, speedOf, type LiSpeed } from './lichess';
 import { SureButton } from './Online';
-import { S, isTimeChoice, liAbort, liCancel, liClaim, liConnect, liDisconnect, liDraw, liLive, liPlay, liPlayAgain, liResign, liSetRated, liSetTime, mmss, resultText } from './store';
+import { S, isTimeChoice, liAbort, liCancel, liClaim, liConnect, liDisconnect, liDraw, liLive, liPlay, liPlayAgain, liRatingChange, liRatings, liResign, liSetRated, liSetTime, mmss, resultText } from './store';
 
 const li = S.li;
 
 /** The Lichess block in New game › Online. It stands apart from our own play: no nickname, no Firebase. */
 export function LichessNewGame() {
+  useEffect(() => { liRatings(); }, []);
   return (
     <div className="online linew">
       <h3>Lichess</h3>
@@ -22,9 +23,21 @@ export function LichessNewGame() {
       {li.me ? <>
         <button className="pri" onClick={liPlay}>Play on Lichess</button>
         <p className="mute ngwho">Playing as <b>{li.me.name}</b> {!(S.mode === 'lichess' && liLive()) && <button className="linkbtn" onClick={liDisconnect}>Disconnect</button>}</p>
+        <Ratings />
       </> : <button className="pri" onClick={liConnect}>Connect Lichess to play</button>}
     </div>
   );
+}
+
+const SPEEDS: [LiSpeed, string][] = [['rapid', 'Rapid'], ['classical', 'Classical']];
+/** The player's Lichess ratings, the one this time control plays for in bold. */
+function Ratings() {
+  const p = li.perfs, on = speedOf(li.time);
+  if (!p) return null;
+  return <p className="mute">{SPEEDS.map(([k, label], i) => {
+    const r = p[k], txt = label + ' ' + (r ? r.rating + (r.prov ? '?' : '') : '–');
+    return <span key={k}>{i > 0 && ' · '}{k === on ? <b>{txt}</b> : txt}</span>;
+  })}</p>;
 }
 
 /* re-render one component every `ms`, so a timer never redraws the whole app */
@@ -72,7 +85,7 @@ export function LichessGame() {
           <div className="orow"><b>Lichess game</b><a className="linkbtn" href={'https://lichess.org/' + li.gid} target="_blank" rel="noopener noreferrer">View on lichess.org</a></div>
           {s && !end && <Buttons />}
           {end && <>
-            <p className="mute">{resultText(end)}</p>
+            <p className="mute">{resultText(end)}{li.ratingDiff !== null && ' · rating ' + liRatingChange(li.ratingDiff)}</p>
             <div className="row"><button className="pri" onClick={liPlayAgain}>Play again</button></div>
           </>}
         </div>

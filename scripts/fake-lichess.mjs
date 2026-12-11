@@ -139,7 +139,7 @@ export function startFake(port = 8765) {
         const { solutions } = JSON.parse(body);
         return json({ rounds: solutions.map(x => ({ id: x.id, win: x.win, ratingDiff: x.win ? 9 : -9 })), puzzles: [] });
       }
-      if (path === '/api/account') return json({ id: 'tester', username: 'Tester' });
+      if (path === '/api/account') return json({ id: 'tester', username: 'Tester', perfs: { rapid: { rating: 1500, prov: false, games: 12 }, classical: { rating: 1620, prov: true, games: 3 } } });
       if (path === '/api/account/playing') return json({ nbMyTurn: 0, nowPlaying: live() ? [info()] : [] });
       if (path === '/api/stream/event') {
         endAll(events); open(events);   // Lichess keeps one event stream per token
