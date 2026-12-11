@@ -7,9 +7,14 @@ import { pathToFileURL } from 'node:url';
 import { Chess } from 'chess.js';
 
 const ID = 'fakegame', TOKEN = 'fake-token';
+// one puzzle, the Blackburne Shilling trap: Black to play Qxe4+, Be2, Nf3#
+const PUZZLE = {
+  game: { id: 'fakepz', pgn: 'e4 e5 Nf3 Nc6 Bc4 Nd4 Nxe5 Qg5 Nxf7 Qxg2 Rf1' },
+  puzzle: { id: 'Pz001', rating: 1420, plays: 5000, initialPly: 10, solution: ['g2e4', 'c4e2', 'd4f3'], themes: ['mateIn2', 'opening', 'short'] },
+};
 
 export function startFake(port = 8765) {
-  let game = null, flags = {}, log = [], timers = new Set(), seeks = new Set(), maxSeeks = 0;
+  let game = null, flags = {}, log = [], pz = [], timers = new Set(), seeks = new Set(), maxSeeks = 0;
   const events = new Set(), games = new Set();
 
   const later = (ms, fn) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
@@ -70,7 +75,7 @@ export function startFake(port = 8765) {
   const reset = () => {
     for (const t of timers) clearTimeout(t);
     timers = new Set(); endAll(events); endAll(games); endAll(seeks);
-    game = null; flags = {}; log = []; maxSeeks = 0;
+    game = null; flags = {}; log = []; pz = []; maxSeeks = 0;
   };
   const controls = {
     reset,
@@ -89,6 +94,7 @@ export function startFake(port = 8765) {
     'pair-on-cancel': () => { flags.pairOnCancel = true; },   // an opponent takes the seek as it is withdrawn
     black: () => { flags.black = true; },
     deny: () => { flags.deny = true; },
+    'old-token': () => { flags.oldToken = true; },   // /api/token/test answers board:play only
     clock: url => { game.wtime = Number(url.searchParams.get('w') ?? game.wtime); game.btime = Number(url.searchParams.get('b') ?? game.btime); game.at = Date.now(); write(games, state()); },
     moves: url => { game.moves = (url.searchParams.get('m') ?? '').split(' ').filter(Boolean); game.at = Date.now(); write(games, state()); },
   };
@@ -105,6 +111,7 @@ export function startFake(port = 8765) {
     req.on('end', () => {
       if (req.method === 'OPTIONS') return res.writeHead(204).end();
       if (path === '/_fake/log') return json(log);
+      if (path === '/_fake/puzzles') return json(pz);
       if (path === '/_fake/state') return json({ openSeeks: seeks.size, maxSeeks, game, flags });
       if (path.startsWith('/_fake/')) {
         const fn = controls[path.slice(7)];
@@ -117,10 +124,21 @@ export function startFake(port = 8765) {
         return res.writeHead(302, { Location: back + (back.includes('?') ? '&' : '?') + q + '&state=' + st }).end();
       }
       log.push(req.method + ' ' + path);
+      // puzzles: open to anyone, and tell us whether the token came along
+      if (path.startsWith('/api/puzzle/')) pz.push({ path: path + url.search, auth: !!req.headers.authorization, body });
+      if (path === '/api/token/test') {
+        const scopes = flags.oldToken ? 'board:play' : 'board:play,puzzle:read,puzzle:write';
+        return json(Object.fromEntries(body.split(',').map(t => [t, t === TOKEN || t === 'old-token' ? { scopes, userId: 'tester', expires: null } : null])));
+      }
+      if (req.method === 'GET' && (path === '/api/puzzle/daily' || path === '/api/puzzle/next' || path === '/api/puzzle/' + PUZZLE.puzzle.id)) return json(PUZZLE);
       if (path === '/api/token' && req.method === 'POST') return json({ token_type: 'Bearer', access_token: TOKEN, expires_in: 31536000 });
       if (flags.revoked || req.headers.authorization !== 'Bearer ' + TOKEN) return json({ error: 'No such token' }, 401);
       if (flags.rateLimit) { flags.rateLimit = false; return json({ error: 'Too many requests' }, 429); }
       if (path === '/api/token') return res.writeHead(204).end();
+      if (path === '/api/puzzle/batch/mix' && req.method === 'POST') {
+        const { solutions } = JSON.parse(body);
+        return json({ rounds: solutions.map(x => ({ id: x.id, win: x.win, ratingDiff: x.win ? 9 : -9 })), puzzles: [] });
+      }
       if (path === '/api/account') return json({ id: 'tester', username: 'Tester' });
       if (path === '/api/account/playing') return json({ nbMyTurn: 0, nowPlaying: live() ? [info()] : [] });
       if (path === '/api/stream/event') {
