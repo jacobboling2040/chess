@@ -8,7 +8,7 @@ import { Chess } from 'chess.js';
 
 const ID = 'fakegame', TOKEN = 'fake-token';
 // one puzzle, the Blackburne Shilling trap: Black to play Qxe4+, Be2, Nf3#
-const PUZZLE = {
+export const PUZZLE = {
   game: { id: 'fakepz', pgn: 'e4 e5 Nf3 Nc6 Bc4 Nd4 Nxe5 Qg5 Nxf7 Qxg2 Rf1' },
   puzzle: { id: 'Pz001', rating: 1420, plays: 5000, initialPly: 10, solution: ['g2e4', 'c4e2', 'd4f3'], themes: ['mateIn2', 'opening', 'short'] },
 };
