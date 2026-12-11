@@ -1,7 +1,7 @@
 // Checks for src/lichess.ts. Run: node --test scripts/lichess.test.mjs (Node 26 loads the .ts file directly)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockMs, clockSince, eventStream, fmtClock, gameStream, limitText, playable, playing, replay, resign, resultOf, seek, seekBody, session, useHost } from '../src/lichess.ts';
+import { adopt, onRejected, syncAction, clockMs, clockSince, eventStream, fmtClock, gameStream, limitText, playable, playing, replay, resign, resultOf, seek, seekBody, session, useHost } from '../src/lichess.ts';
 import { startFake } from './fake-lichess.mjs';
 
 const store = new Map();
@@ -69,6 +69,24 @@ test('threefold repetition does not end a Lichess game', () => {
   assert.equal(resultOf({ moves: m, wtime: 1, btime: 1, status: 'draw' }, game).reason, 'repetition');
 });
 
+test('syncAction: which way the sign-in is copied between this device and the account', () => {
+  const a = { token: 'a', id: 'a', name: 'A' }, b = { token: 'b', id: 'b', name: 'B' };
+  assert.equal(syncAction('signin', a, b), 'pull');      // the account's replaces the device's
+  assert.equal(syncAction('signin', a, null), 'push');
+  assert.equal(syncAction('signin', null, b), 'pull');
+  assert.equal(syncAction('signin', null, null), 'none');
+  assert.equal(syncAction('connected', a, b), 'push');   // a new connection beats the account's older one
+  assert.equal(syncAction('connected', a, null), 'push');
+  assert.equal(syncAction('open', a, b), 'pull');
+  assert.equal(syncAction('open', null, b), 'pull');
+  assert.equal(syncAction('open', a, null), 'none');
+  assert.equal(syncAction('open', a, a), 'none');
+});
+test('adopt takes a sign-in from the account, and nothing else that came with it', () => {
+  adopt({ token: 't', id: 'rook', name: 'Rook', extra: 1 });
+  assert.deepEqual(session(), { token: 't', id: 'rook', name: 'Rook' });
+});
+
 /* ---------- the client, against the local fake ---------- */
 const id = 'fakegame';
 let fake;
@@ -113,6 +131,15 @@ test('a revoked token forgets the session', async () => {
   await fresh();
   await post('/_fake/revoke');
   await assert.rejects(playing(), e => e.status === 401);
+  assert.equal(session(), null);
+});
+test('a rejected token is reported, so the account copy can go too', async () => {
+  await fresh();
+  const gone = [];
+  onRejected(t => gone.push(t));
+  await post('/_fake/revoke');
+  await playing().catch(() => {});
+  assert.deepEqual(gone, ['fake-token']);
   assert.equal(session(), null);
 });
 test('after 429 nothing more is sent', async () => {

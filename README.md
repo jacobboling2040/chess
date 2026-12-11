@@ -2,7 +2,7 @@
 
 # Chess
 
-Play chess in the browser: against Stockfish, with two players on one device, or online (quick play, ranked games with Elo ratings, lobbies, and games against Lichess players). It's a static site: GitHub Pages hosts it, Firebase (Anonymous Auth and Cloud Firestore) handles online play, and Lichess games talk to lichess.org straight from the browser.
+Play chess in the browser: against Stockfish, with two players on one device, or online (quick play, ranked games with Elo ratings, lobbies, and games against Lichess players). It's a static site: GitHub Pages hosts it, Firebase (Auth and Cloud Firestore) handles online play, and Lichess games talk to lichess.org straight from the browser.
 
 ## Files
 
@@ -28,7 +28,7 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/fx.ts` | The effects layer: draws the lighting, source glows and the particles (as glyphs from one texture sheet) with PixiJS on a WebGL canvas under the pieces. Code-split and loaded only when **Stepped lighting**, **Drifting air**, fog or glints are on |
 | `src/premove.ts` | Premove targets (from piece geometry) and the board with queued premoves played on it |
 | `src/engine.ts` | Starts Stockfish in a Web Worker, with a small built-in engine as the fallback |
-| `src/online-db.ts` | A thin Firestore and Anonymous Auth adapter, code-split and loaded only when someone picks Online in the New game dialog |
+| `src/online-db.ts` | A thin Firestore and Auth adapter (anonymous, plus an optional Google sign-in), code-split and loaded only when someone picks Online in the New game dialog |
 | `src/firebase-config.ts` | Your Firebase web config |
 | `src/lichess.ts` | Everything that talks to Lichess: sign-in, matchmaking, game streams, moves, clocks and results |
 | `src/Lichess.tsx` | The Lichess section of New game, the game panel in the menu, and the clocks |
@@ -42,6 +42,7 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/style.css` | Styles |
 | `public/stockfish.asm.js` | Stockfish 10, the asm.js build. It runs in a Web Worker (GPLv3, see `public/stockfish.COPYING`) |
 | `firestore.rules` | Firestore security rules |
+| `scripts/test-sign-in.mjs`, `scripts/test-rules.mjs` | Checks for the saved sign-in and the rules on stored Lichess connections, run against the emulators |
 | `firebase.json` | Firebase CLI config for deploying the rules and running the local emulator |
 | `.github/workflows/deploy.yml` | Builds the site and deploys it to GitHub Pages on every push to `main` |
 | `.github/workflows/ci.yml` | Typechecks and builds every pull request (the required `typecheck-build` check) |
@@ -56,12 +57,17 @@ vs Stockfish and Pass & play work with no setup. Quick play, Ranked and lobbies 
 ## Using it
 
 - **The mode button** (top right, also the **N** key) opens **New game**: pick Stockfish, Pass & play or Online and its options. Nothing changes until you press **Start game**, and it asks before throwing away a game in progress. Quick play and Ranked start straight from the dialog's Online pane.
+- **Sign in with Google** (**New game → Online**) is optional. It keeps your nickname, rating and Lichess connection on every device where you sign in.
+  - The first sign-in with a Google account keeps this browser's nickname and rating. Signing in on another device switches it to that player, and what that device had is left behind. So sign in first where the rating you want to keep is.
+  - **Sign out** removes Lichess from that device only. Your account stays connected.
+  - Signing in or out reloads the page.
 - **Play on Lichess** (**New game → Online**): a game against a Lichess player, on this app's board. Choose 10+0, 10+5, 15+10, 30+0 or 30+20, and whether it's **Rated**.
-  - The first time, **Connect Lichess to play** takes you to lichess.org to approve the app. Quick play, Ranked and lobbies never need an account.
+  - The first time, **Connect Lichess to play** takes you to lichess.org to approve the app. Quick play, Ranked and lobbies never need a Lichess account.
   - These are real Lichess games on your account: they appear in your history, rated ones change your rating, and Lichess's rules apply. There's no **Hint** or **Take back**, and takeback requests are declined.
   - The plates show both clocks. The menu has **Offer draw**, **Resign** (or **Abort** before both sides have moved), **Claim win** if your opponent leaves, and **View on lichess.org**. There's no chat.
   - Reloading returns you to the game. Your clock keeps running while you're away.
-  - **Disconnect** (same section) removes the app's access. The sign-in is kept in this browser's `localStorage`; it only allows playing games.
+  - **Disconnect** (same section) removes the app's access, and removes it from your account if you're signed in.
+  - The Lichess connection only allows playing games. It's kept in this browser's `localStorage`. If you sign in with Google, a copy is also kept in the project's database: the rules let only you read it, but whoever runs the project can see it.
 - **☰** opens the menu: what you're playing, Take back / Hint, the move list, and (when online) your games, lobbies and the leaderboard. It hides again when you move or tap beside the board.
 - **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lighting, drifting air, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set them all at once.
 - **Lighting** (**Settings › Light**): each piece lights the squares around it in hard steps (bright on its own square, then dim, then faint), the way a roguelike lights its map. Pieces block light, so a rook's light stops at the pawn in front of it and leaves a shadow behind. Darkness and shadow show in the ground glyphs: darker squares fill in with denser, heavier marks, and squares in a piece's shadow turn a cool blue. Unlit squares are dimmed only a little, never hidden; **Darkness** sets how much. Each side's light leans toward the mood's colour, and a piece standing in the other side's light takes on that colour. **Pieces cast shadows**, **Flickering lights**, **Bloom** (a soft glow around each light) and **Drifting air** each have a switch. **Piece lights › Brightness** and **Light radius** also set the brightness and reach of the stepped lights. The agreed direction is in [docs/look-and-feel.md](docs/look-and-feel.md).
@@ -143,7 +149,7 @@ Or set `window.chessPacks = [ … ]` before the app script runs. A saved choice 
 ## 1. Set up Firebase (free Spark plan)
 
 1. Go to <https://console.firebase.google.com>, choose **Add project**, and create a project. You can skip Analytics.
-2. Under **Build → Authentication**, choose **Get started**. On the **Sign-in method** tab, enable **Anonymous**.
+2. Under **Build → Authentication**, choose **Get started**. On the **Sign-in method** tab, enable **Anonymous**, and **Google** if you want players to be able to sign in.
 3. Under **Build → Firestore Database**, choose **Create database**, then choose a location and **production mode**.
 4. Under **Project settings → General → Your apps**, add a **Web app** (`</>`). You don't need Firebase Hosting. Copy the `firebaseConfig` values into `src/firebase-config.ts`.
 5. Deploy the security rules. Either paste `firestore.rules` into **Firestore → Rules** and choose **Publish**, or use the CLI:
@@ -192,6 +198,12 @@ npx firebase-tools emulators:start --only auth,firestore --project demo-chess
 ```
 
 Run `npm run dev`, then open `http://localhost:5173/?emulator` in two browsers (for example one normal window and one incognito window). With `?emulator`, the page uses the local emulators and a demo config. The emulator also enforces `firestore.rules`.
+
+With the same emulators, two checks cover sign-in and the database rules:
+
+```sh
+npx firebase-tools emulators:exec --only auth,firestore --project demo-chess "node scripts/test-sign-in.mjs && node scripts/test-rules.mjs"
+```
 
 ### Test Lichess play without a Lichess account
 

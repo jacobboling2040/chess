@@ -101,6 +101,22 @@ export function session(): Session | null {
 /** Drops the sign-in from this device without revoking it on Lichess. */
 export function forgetHere() { try { localStorage.removeItem(SESSION); } catch { /* storage blocked */ } }
 
+/** Writes a sign-in that came from the player's account. */
+export function adopt({ token, id, name }: Session) {
+  try { localStorage.setItem(SESSION, JSON.stringify({ token, id, name } satisfies Session)); } catch { /* storage blocked */ }
+}
+/** Why the device and the account are being compared: just signed in, just connected Lichess, or just opening Online. */
+export type SyncWhy = 'signin' | 'connected' | 'open';
+export function syncAction(why: SyncWhy, device: Session | null, account: Session | null): 'pull' | 'push' | 'none' {
+  if (device?.token === account?.token) return 'none';
+  if (why === 'connected' && device) return 'push';
+  if (account) return 'pull';
+  return why === 'signin' ? 'push' : 'none';
+}
+let rejected: (token: string) => void = () => {};
+/** Hear about a token Lichess no longer accepts, so no other copy of it survives. */
+export function onRejected(fn: (token: string) => void) { rejected = fn; }
+
 /** `what`, `why` and `until` are filled for "too many requests": what was refused, in Lichess's words, and when to try again. */
 export class LiError extends Error {
   status: number; what: string; why: string; until: number;
@@ -131,7 +147,10 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   if (res.ok) return res;
   if (res.status === 429) throw limited = new LiError(429, asked(path), await reason(res), Date.now() + 60000);
   void res.body?.cancel();
-  if (res.status === 401 && session()?.token === token) forgetHere();   // revoked on lichess.org
+  if (res.status === 401 && token) {   // revoked on lichess.org, or expired
+    if (session()?.token === token) forgetHere();
+    rejected(token);
+  }
   throw new LiError(res.status);
 }
 
