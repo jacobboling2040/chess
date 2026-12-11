@@ -311,7 +311,9 @@ function animateMove(m: Move) {
     const at = m.isEnPassant() ? m.to[0]! + m.from[1]! : m.to, g = geo(m.from, m.to);
     if (g) ghost(sqEl(at), other(m.color), m.captured, part(curAnim(), 'capture'), g.ctx, ms + 160);
   }
-  slide(m.from, m.to, ms, dropped); drop = null;
+  // a square with a premove on it shows your waiting piece, so a move landing there must not slide that one in
+  if (!S.premoves.some(p => p.to === m.to)) slide(m.from, m.to, ms, dropped);
+  drop = null;
   fxMove = { moves: [{ from: m.from, to: m.to }], ms };
   if (m.isKingsideCastle()) fxMove.moves.push({ from: 'h' + m.from[1] as Square, to: 'f' + m.from[1] as Square });
   if (m.isQueensideCastle()) fxMove.moves.push({ from: 'a' + m.from[1] as Square, to: 'd' + m.from[1] as Square });

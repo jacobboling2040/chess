@@ -33,19 +33,20 @@ export function withPremoves(b: Pieces, list: Premove[]): Pieces {
   return out;
 }
 
-/** Where the piece on `from` could be premoved: any square its moves reach, stopping at (and never onto) its own pieces.
+/** Where the piece on `from` could be premoved: any square its moves reach, stopping at its own pieces. It may target
+    one of them (not the king) to recapture if the opponent takes it; a pawn only diagonally.
     `castle` says which castling rights are still possible. */
 export function premoveTargets(b: Pieces, from: Square, castle: { k: boolean; q: boolean }): Square[] {
   const p = b.get(from); if (!p) return [];
   const [f, r] = fr(from), out: Square[] = [];
   const own = (x: number, y: number) => b.get(at(x, y))?.color === p.color;
-  const add = (x: number, y: number) => { if (on(x, y) && !own(x, y)) out.push(at(x, y)); };
-  const ray = (dx: number, dy: number) => { for (let x = f + dx, y = r + dy; on(x, y) && !own(x, y); x += dx, y += dy) out.push(at(x, y)); };
+  const add = (x: number, y: number) => { if (on(x, y) && !(own(x, y) && b.get(at(x, y))!.type === 'k')) out.push(at(x, y)); };
+  const ray = (dx: number, dy: number) => { for (let x = f + dx, y = r + dy; on(x, y); x += dx, y += dy) { add(x, y); if (own(x, y)) break; } };
   const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]], LINE = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   switch (p.type) {
     case 'p': {
       const d = p.color === 'w' ? 1 : -1;
-      if (on(f, r + d) && !own(f, r + d)) { add(f, r + d); if (r === (p.color === 'w' ? 1 : 6)) add(f, r + 2 * d); }
+      if (on(f, r + d) && !own(f, r + d)) { add(f, r + d); if (r === (p.color === 'w' ? 1 : 6) && !own(f, r + 2 * d)) add(f, r + 2 * d); }
       add(f - 1, r + d); add(f + 1, r + d);
       break;
     }
