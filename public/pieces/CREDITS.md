@@ -12,3 +12,5 @@ browser when **Tint to mood** is on. Licences as listed in [lila's COPYING.md](h
 | `mpchess` | [Maxime Chupin](https://github.com/chupinmaxime) | GPLv3+ | [GPLv3](../stockfish.COPYING) |
 | `rhosgfx` | [RhosGFX](https://rhosgfx.itch.io/) | CC0 1.0 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `pixel` | therealqtpi | AGPLv3+ | [AGPLv3](licences/AGPL-3.0.txt) |
+
+The site icon (`assets/icon.svg`) is the `pixel` white knight, recoloured amber on a dark square, under the same licence.
