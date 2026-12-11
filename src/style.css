@@ -438,6 +438,8 @@ a.linkbtn{display:inline-flex;align-items:center}
 .linkbtn:hover{box-shadow:none}
 .ngwho{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .warn{margin:0;padding:10px 12px;border-radius:3px;border-left:2px solid var(--chk);background:color-mix(in srgb,var(--chk) 12%,transparent);font-size:13px}
+.acct button{width:100%;min-height:44px}
+.acct p{margin:4px 0 0}
 .linew{border-top:1px solid var(--line);padding-top:6px}
 .linew .pri{min-height:48px}
 #ngonline .row input{font:16px var(--fb);min-height:44px;border-radius:3px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;flex:1;min-width:8em}

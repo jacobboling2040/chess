@@ -98,7 +98,8 @@ export function session(): Session | null {
     return s?.token && s.id && s.name ? s : null;
   } catch { return null; }
 }
-function forget() { try { localStorage.removeItem(SESSION); } catch { /* storage blocked */ } }
+/** Drops the sign-in from this device without revoking it on Lichess. */
+export function forgetHere() { try { localStorage.removeItem(SESSION); } catch { /* storage blocked */ } }
 
 /** `what`, `why` and `until` are filled for "too many requests": what was refused, in Lichess's words, and when to try again. */
 export class LiError extends Error {
@@ -130,7 +131,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   if (res.ok) return res;
   if (res.status === 429) throw limited = new LiError(429, asked(path), await reason(res), Date.now() + 60000);
   void res.body?.cancel();
-  if (res.status === 401 && session()?.token === token) forget();   // revoked on lichess.org
+  if (res.status === 401 && session()?.token === token) forgetHere();   // revoked on lichess.org
   throw new LiError(res.status);
 }
 
@@ -240,5 +241,5 @@ export async function finishSignIn(): Promise<'none' | 'ok' | 'denied' | 'failed
 /** Revokes the token on Lichess and forgets it here, even if Lichess can't be reached. */
 export async function disconnect() {
   try { await request('/api/token', { method: 'DELETE' }, done); }
-  finally { forget(); }
+  finally { forgetHere(); }
 }

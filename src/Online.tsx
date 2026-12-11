@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Color } from 'chess.js';
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control';
 import {
-  ABORT_AFTER, ELO0, IDLE_CLAIM, S, STALE_Q, cancelLobby, createLobby, goOnline, joinGame, joinQueue, leaveGame, lists, mmss, moveCount,
+  ABORT_AFTER, ELO0, IDLE_CLAIM, S, STALE_Q, accountSignIn, accountSignOut, cancelLobby, createLobby, goOnline, joinGame, joinQueue, leaveGame, liLive, lists, mmss, moveCount,
   myRating, needNames, needsNick, nm, num, openGame, openMenu, other, playAgain, ratingDelta, rename, resultText, saveName, setDraw, setOsec,
   setResult, stopQueue, winFor, type OnlineSection,
 } from './store';
@@ -186,6 +186,14 @@ export function OnlinePanel() {
 }
 
 /** The Online pane of the New game dialog. */
+/** Optional sign-in, so the rating and Lichess connection follow the player. Not offered mid-game: it reloads the page. */
+function AccountRow() {
+  const busy = !!net.queue || !!S.li.search || liLive() || !!(net.game && !net.game.result && net.my);
+  if (net.google) return <p className="mute ngwho">Signed in with Google {!busy && <button className="linkbtn" onClick={accountSignOut}>Sign out</button>}</p>;
+  if (busy) return null;
+  return <div className="acct"><button onClick={accountSignIn}>Sign in with Google</button><p className="mute">Keeps your rating and Lichess connection on all your devices.</p></div>;
+}
+
 export function NewGameOnline() {
   let body;
   if (!net.ok || !net.nameLoaded) body = net.msg ? null : <p className="mute">Connecting…</p>;
@@ -201,5 +209,5 @@ export function NewGameOnline() {
     <CodeRow id="ngcode" label="Join" onJoin={c => { net.msg = ''; goOnline('code', () => void joinGame(c)); }} />
     {net.gid && net.game && !net.game.result && net.my && <p className="mute">Starting another game leaves your current one; resume it any time from Online › Games.</p>}
   </>;
-  return <div id="ngonline" className="ngopts online"><Msg />{body}</div>;
+  return <div id="ngonline" className="ngopts online">{net.ok && net.nameLoaded && <AccountRow />}<Msg />{body}</div>;
 }

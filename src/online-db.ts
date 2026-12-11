@@ -2,7 +2,10 @@
 // db.collection(path).where/.orderBy/.limit/.onSnapshot). Loaded with a dynamic import() only when
 // someone opens the Online tab, so Firebase stays out of the main bundle.
 import { getApp, getApps, initializeApp, type FirebaseOptions } from 'firebase/app';
-import { getAuth, connectAuthEmulator, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import {
+  getAuth, connectAuthEmulator, signInAnonymously, signInWithCredential, linkWithPopup, signOut, GoogleAuthProvider,
+  type AuthError, type User,
+} from 'firebase/auth';
 import {
   getFirestore, connectFirestoreEmulator, doc as fsDoc, collection as fsCollection, getDoc, setDoc, updateDoc, deleteDoc,
   onSnapshot, query, where, orderBy, limit, getDocs, runTransaction,
@@ -43,14 +46,32 @@ export interface Db {
   transaction<R>(fn: (tx: Tx) => Promise<R>): Promise<R>;
 }
 
-let once: Promise<{ uid: string; db: Db }> | null = null;
+export interface Connection { uid: string; db: Db; google: boolean }
+let once: Promise<Connection> | null = null;
 /** Connects once per page; bug reports and online play share the same app and sign-in. */
-export function connect(config: FirebaseOptions): Promise<{ uid: string; db: Db }> {
+export function connect(config: FirebaseOptions): Promise<Connection> {
   once ??= open(config).catch((e: unknown) => { once = null; throw e; });
   return once;
 }
 
-async function open(config: FirebaseOptions): Promise<{ uid: string; db: Db }> {
+/** Call straight from a click, once connected, or the browser blocks the pop-up. Reload the page afterwards. */
+export async function signInGoogle(): Promise<void> {
+  const auth = getAuth(getApp()), user = auth.currentUser;
+  if (!user) throw new Error('Not connected');
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    await linkWithPopup(user, provider);   // same uid, so this browser's nickname, rating and games become the account's
+  } catch (e) {
+    const taken = (e as AuthError).code === 'auth/credential-already-in-use' ? GoogleAuthProvider.credentialFromError(e as AuthError) : null;
+    if (!taken) throw e;
+    await signInWithCredential(auth, taken);   // that Google account is already a player: become them
+  }
+  await auth.currentUser?.getIdToken(true);   // the rules read the Google identity from the token
+}
+export const signOutAccount = () => signOut(getAuth(getApp()));
+
+async function open(config: FirebaseOptions): Promise<Connection> {
   // a retry after a failed sign-in reuses the app (and emulator wiring) from the first attempt
   const fresh = !getApps().length, app = fresh ? initializeApp(config) : getApp();
   const auth = getAuth(app);
@@ -61,13 +82,11 @@ async function open(config: FirebaseOptions): Promise<{ uid: string; db: Db }> {
     connectFirestoreEmulator(fs, '127.0.0.1', 8080);
   }
 
-  // Anonymous sign-in: every visitor gets a stable uid in this browser.
-  const uid = await new Promise<string>((resolve, reject) => {
-    const off = onAuthStateChanged(auth, u => {
-      if (u) { off(); resolve(u.uid); }
-    }, reject);
-    signInAnonymously(auth).catch((e: unknown) => { off(); reject(e); });
-  });
+  // Anonymous sign-in: every visitor gets a stable uid in this browser. Only when nobody is saved here,
+  // though: signing in anonymously over a Google player would sign them out.
+  await auth.authStateReady();
+  const user: User = auth.currentUser ?? (await signInAnonymously(auth)).user;
+  const uid = user.uid, google = user.providerData.some(p => p.providerId === 'google.com');
 
   const wrapDoc = <T>(s: DocumentSnapshot): Snap<T> => ({ exists: s.exists(), id: s.id, data: () => s.data() as T | undefined });
   const wrapQuery = <T>(s: QuerySnapshot): QuerySnap<T> => ({ docs: s.docs.map(d => wrapDoc<T>(d)) });
@@ -104,5 +123,5 @@ async function open(config: FirebaseOptions): Promise<{ uid: string; db: Db }> {
     }));
   }
 
-  return { uid, db: { doc, collection, transaction } };
+  return { uid, google, db: { doc, collection, transaction } };
 }
