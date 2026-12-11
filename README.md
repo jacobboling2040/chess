@@ -2,7 +2,7 @@
 
 # Chess
 
-Play chess in the browser: against Stockfish, with two players on one device, or online (quick play, ranked games with Elo ratings, lobbies, and games against Lichess players). It's a static site: GitHub Pages hosts it, Firebase (Auth and Cloud Firestore) handles online play, and Lichess games talk to lichess.org straight from the browser.
+Play chess in the browser: against Stockfish, with two players on one device, or online (quick play, ranked games with Elo ratings, lobbies, and games against Lichess players). Solve Lichess puzzles too. It's a static site: GitHub Pages hosts it, Firebase (Auth and Cloud Firestore) handles online play, and Lichess games talk to lichess.org straight from the browser.
 
 ## Files
 
@@ -32,7 +32,9 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 | `src/firebase-config.ts` | Your Firebase web config |
 | `src/lichess.ts` | Everything that talks to Lichess: sign-in, matchmaking, game streams, moves, clocks and results |
 | `src/Lichess.tsx` | The Lichess section of New game, the game panel in the menu, and the clocks |
-| `scripts/fake-lichess.mjs`, `scripts/lichess.test.mjs` | A local stand-in for lichess.org, and the checks for `src/lichess.ts` |
+| `src/puzzles.ts` | The rules for solving a Lichess puzzle: the starting position, which moves count as right, themes and difficulties. Plain TypeScript; the requests are in `src/lichess.ts` |
+| `src/Puzzles.tsx` | New game › Puzzles and the puzzle card in the menu |
+| `scripts/fake-lichess.mjs`, `scripts/lichess.test.mjs`, `scripts/puzzles.test.mjs` | A local stand-in for lichess.org (with one puzzle), and the checks for `src/lichess.ts` and `src/puzzles.ts` |
 | `src/settings.ts` | The look-and-feel settings (every switch and slider), presets and colour overrides |
 | `src/packs.ts` | Piece sets and animation styles: the built-ins, checks for custom ones, JSON packs, image import, and how styles play |
 | `src/Packs.tsx` | Settings › Pieces, and the animation style picker and editor in Settings › Motion |
@@ -53,14 +55,14 @@ React and TypeScript, built with [Vite](https://vite.dev). Dependencies come fro
 
 Libraries: [chess.js](https://github.com/jhlywa/chess.js) (rules), [PixiJS](https://pixijs.com) (lighting and particles, loaded only when those effects are on), [firebase](https://www.npmjs.com/package/firebase) (online play), [React](https://react.dev), [@ui-sdk/react](https://ui-sdk.dev) (menu, dialogs, tabs, command palette).
 
-vs Stockfish and Pass & play work with no setup. Quick play, Ranked and lobbies need a Firebase project. Lichess play needs only a Lichess account.
+vs Stockfish, Pass & play and puzzles work with no setup. Quick play, Ranked and lobbies need a Firebase project. Lichess play needs only a Lichess account.
 
 ## Using it
 
 - **The mode button** (top right, also the **N** key) opens **New game**: pick Stockfish, Pass & play or Online and its options. Nothing changes until you press **Start game**, and it asks before throwing away a game in progress. Quick play and Ranked start straight from the dialog's Online pane.
 - **Sign in with Google** (**New game → Online**) is optional. It keeps your nickname, rating, Lichess connection and style on every device where you sign in.
   - **Follows you:** mood and colors, piece set and animation style, coordinates, legal moves, last move, evaluation bar, name plates, captured pieces, Stockfish strength, side and delay, board flipping, **Ask before abandoning a game**, and the Lichess time control and **Rated**.
-  - **Stays on each device:** sizes, the **Light** and **Motion** effects, ground glyphs, fog, menu and button layout, and piece sets you added yourself.
+  - **Stays on each device:** sizes, the **Light** and **Motion** effects, ground glyphs, fog, menu and button layout, piece sets you added yourself, and the puzzle theme, difficulty and **Rated**.
   - The first signed-in device to open the game sets the account's style. After that, a device takes the account's when it's opened.
   - The first sign-in with a Google account keeps this browser's nickname and rating. Signing in on another device switches it to that player, and what that device had is left behind. So sign in first where the rating you want to keep is.
   - **Sign out** removes Lichess from that device only. Your account stays connected.
@@ -71,7 +73,13 @@ vs Stockfish and Pass & play work with no setup. Quick play, Ranked and lobbies 
   - The plates show both clocks. The menu has **Offer draw**, **Resign** (or **Abort** before both sides have moved), **Claim win** if your opponent leaves, and **View on lichess.org**. There's no chat.
   - Reloading returns you to the game. Your clock keeps running while you're away.
   - **Disconnect** (same section) removes the app's access, and removes it from your account if you're signed in.
-  - The Lichess connection only allows playing games. It's kept in this browser's `localStorage`. If you sign in with Google, a copy is also kept in the project's database: the rules let only you read it, but whoever runs the project can see it.
+  - The Lichess connection only allows playing games and solving puzzles. It's kept in this browser's `localStorage`. If you sign in with Google, a copy is also kept in the project's database: the rules let only you read it, but whoever runs the project can see it.
+- **Puzzles** (**New game → Puzzles**): the Lichess **Daily puzzle**, or **Start puzzles** for random ones. Pick a **Theme** (fork, pin, mate in 2, endgame…) and a **Difficulty** first if you like.
+  - The opponent's last move plays, then it's your turn. Your side is at the bottom. Right moves get the opponent's reply. A wrong move is taken back, and the puzzle counts as failed, but you can keep trying. Any move that mates counts as right.
+  - The menu has **Hint** (lights the piece to move), **View solution**, **Next puzzle** and **View on lichess.org**. Hint and View solution also count as failed, as on Lichess. There's no take back, Stockfish hint or eval bar.
+  - Without a Lichess account, nothing is saved to Lichess. The app remembers the last 200 puzzles on this device and tries not to repeat them.
+  - With Lichess connected, each finished puzzle goes to your Lichess puzzle history, and **Next puzzle** skips ones you've seen. **Rated** (on by default) decides whether it changes your puzzle rating. A connection made before puzzles was only for games: **Reconnect Lichess to save puzzle results** asks Lichess again.
+  - Theme, difficulty and Rated stay on each device. Reloading restarts the puzzle you were on; its result isn't sent twice.
 - **☰** opens the menu: what you're playing, Take back / Hint, the move list, and (when online) your games, lobbies and the leaderboard. It hides again when you move or tap beside the board.
 - **⚙ in the menu** opens Settings: mood and per-colour overrides, plus a switch (and often a slider) for every effect — coordinates, glyphs, fog, lighting, drifting air, lights, grain, vignette, lean, animations and more. **Full / Lite / Minimal** set the effect and layout switches at once, and leave the ones that follow your account as they are.
 - **Lighting** (**Settings › Light**): each piece lights the squares around it in hard steps (bright on its own square, then dim, then faint), the way a roguelike lights its map. Pieces block light, so a rook's light stops at the pawn in front of it and leaves a shadow behind. Darkness and shadow show in the ground glyphs: darker squares fill in with denser, heavier marks, and squares in a piece's shadow turn a cool blue. Unlit squares are dimmed only a little, never hidden; **Darkness** sets how much. Each side's light leans toward the mood's colour, and a piece standing in the other side's light takes on that colour. **Pieces cast shadows**, **Flickering lights**, **Bloom** (a soft glow around each light) and **Drifting air** each have a switch. **Piece lights › Brightness** and **Light radius** also set the brightness and reach of the stepped lights. The agreed direction is in [docs/look-and-feel.md](docs/look-and-feel.md).
