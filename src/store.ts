@@ -10,6 +10,7 @@ import { THEMES, THEME_VARS, TIERS, buildGround } from './themes';
 import { COLS, DEFS, FLAG_KEYS, PRESETS, defaultCfg, defaultFlag, hexOk, isFlag, isPreset, loadCfg, type Cfg, type ColorKey, type FlagKey, type PresetName, isSynced, mergeStyle, styleAction, styleCfg } from './settings';
 import { FIREBASE_CONFIG } from './firebase-config';
 import * as lc from './lichess';
+import { isRight, seenAdd, startOf, type Difficulty, DIFFICULTIES } from './puzzles';
 import * as packs from './packs';
 import { ANIMS, SETS, findAnim, findSet, moveCtx, part, pieceEl, runPart, type Added, type AnimCtx } from './packs';
 import { piecesOf, premoveTargets, withPremoves, type Premove } from './premove';
@@ -79,6 +80,13 @@ interface Lichess {
 }
 const liIdle = { search: null, gid: null, full: null, state: null, pending: null, claimAt: null, ratingDiff: null };
 
+/** perm: 'ok' when results can be saved to Lichess, 'old' for a connection from before puzzles, 'none' when not connected. */
+interface Puzzles {
+  p: lc.LiPuzzle | null; daily: boolean; step: number; my: Color; busy: boolean;
+  state: 'idle' | 'loading' | 'solving' | 'done' | 'error'; failed: boolean; diff: number | null; msg: string;
+  angle: string; difficulty: Difficulty; rated: boolean; perm: 'none' | 'old' | 'ok';
+}
+
 export type View = 'main' | 'settings' | 'issues';
 export const S = {
   game: new Chess(),
@@ -107,6 +115,7 @@ export const S = {
     queue: null, qList: [], qUnsub: null, qTimer: 0, tick: 0, all: [], board: [], rated: {}, saved: null, osec: 'games',
   } as Net,
   li: { ...liIdle, me: lc.session(), time: '10+0', rated: false, msg: '', my: 'w', stateAt: 0 } as Lichess,
+  pz: { p: null, daily: false, step: 0, my: 'w', busy: false, state: 'idle', failed: false, diff: null, msg: '', angle: 'mix', difficulty: 'normal', rated: true, perm: 'none' } as Puzzles,
 };
 const net = S.net;
 
@@ -117,7 +126,7 @@ try {
   const s = JSON.parse(localStorage.getItem('sf-chess') ?? '{}') as Saved;
   if (Number(s.lvl) >= 1 && Number(s.lvl) <= 10) S.lvl = Math.round(Number(s.lvl));
   if (s.side === 'w' || s.side === 'b' || s.side === 'r') S.choice = s.side;
-  if (s.mode === 'local' || s.mode === 'online' || s.mode === 'lichess') S.mode = s.mode;
+  if (s.mode === 'local' || s.mode === 'online' || s.mode === 'lichess' || s.mode === 'puzzle') S.mode = s.mode;
   if (s.autoFlip === false) S.autoFlip = false;
   if (typeof s.theme === 'number' && s.theme >= 0) S.theme = s.theme;
   S.cfg = loadCfg(s.cfg, s.fx);
@@ -265,8 +274,11 @@ export const evalTitle = () => 'Evaluation: ' + (Math.abs(S.evalCp) >= 2000 ? (S
 /* ---------- board ---------- */
 /** Playing another person somewhere else: no take back, no hint, no engine. */
 export const remote = () => S.mode === 'online' || S.mode === 'lichess';
+/** No take back and no Stockfish hint: another person's game, or a puzzle (where they'd give the answer away). */
+export const noHelp = () => remote() || S.mode === 'puzzle';
 export const side = (): Color => S.mode === 'local' ? S.game.turn() : S.me;   // whose pieces the person at the screen may move
-export const canMove = () => S.viewPly === null && !S.over && (S.mode === 'local' || (S.mode === 'online' ? onlineCanMove() : S.mode === 'lichess' ? liCanMove() : S.ready && S.game.turn() === S.me));
+export const canMove = () => S.viewPly === null && !S.over && (S.mode === 'local' || (S.mode === 'online' ? onlineCanMove() : S.mode === 'lichess' ? liCanMove()
+  : S.mode === 'puzzle' ? pzCanMove() : S.ready && S.game.turn() === S.me));
 export const sqName = (r: number, c: number) => (S.flipped ? FILES[7 - c]! + (r + 1) : FILES[c]! + (8 - r)) as Square;
 /** The squares the selected piece can move to (ep: an en passant capture): legal moves on your turn, premove targets otherwise. */
 export function selTargets(): { to: Square; ep: boolean }[] {
@@ -386,7 +398,7 @@ function animateMove(m: Move) {
 export function statusText(): string {
   if (S.over) return S.overText;
   const g = S.game, chk = g.inCheck() ? 'Check! ' : '';
-  return S.mode === 'online' ? onlineStatus() : S.mode === 'lichess' ? liStatus() : S.mode === 'local' ? chk + cname(g.turn()) + ' to move'
+  return S.mode === 'online' ? onlineStatus() : S.mode === 'lichess' ? liStatus() : S.mode === 'puzzle' ? pzStatus() : S.mode === 'local' ? chk + cname(g.turn()) + ' to move'
     : !S.ready ? (S.slowLoad ? 'Loading Stockfish (about 1 MB)…' : 'Loading engine…') : g.turn() === S.me ? chk + 'Your move' : 'Stockfish to move';
 }
 export function plateStat(c: Color, toMove: Color) {
@@ -398,6 +410,7 @@ export function plateStat(c: Color, toMove: Color) {
 export function plateName(c: Color) {
   if (S.mode === 'ai') return c === S.me ? 'You' : 'Stockfish · ' + levelLabel(S.lvl);
   if (S.mode === 'lichess') return liName(c);
+  if (S.mode === 'puzzle') return c === pz.my ? 'You' : 'Opponent';
   const d = S.mode === 'online' ? net.game : null;
   if (d?.[c]) return nm(d[c]) + (d.ranked ? ' (' + num(c === 'w' ? d.wr : d.br, ELO0) + ')' : '');
   return cname(c);
@@ -490,6 +503,11 @@ let flipTimer = 0;
 function after(anim: Anim, played: Anim = anim) {
   dropMarks();   // a move clears the arrows and circles
   landMs = 0;
+  if (S.mode === 'puzzle') {
+    S.viewPly = null; S.sel = null; S.hintMove = null; render(anim);
+    if (played) { noteMove(played); if (played.color === pz.my) pzMoved(played); }
+    return;
+  }
   if (S.mode === 'lichess') {
     S.viewPly = null; S.sel = null; render(anim);
     if (played) { noteMove(played); void liSend(uciOf(played)); }
@@ -565,6 +583,7 @@ export function setMode(m: Mode, resume = false) {
   const was = S.mode; S.mode = m; save();
   if (m !== 'online' && S.tab === 'online') S.tab = 'moves';
   if (m !== 'lichess') liLeave();
+  if (m !== 'puzzle') pzStop();
   if (m === 'online') {
     stopAll(); clearTimeout(flipTimer); if (was !== 'online') resetBoard(); S.hintTxt = '';
     void netInit(); if (resume && net.ok && !net.gid && net.saved) openGame(net.saved);
@@ -577,12 +596,19 @@ export function setMode(m: Mode, resume = false) {
     if (resume) void liResume();
     emit(); return;
   }
+  if (m === 'puzzle') {
+    stopAll(); clearTimeout(flipTimer); S.hintTxt = '';
+    pzPerm();
+    if (resume) pzLoad(pzSaved.id ? { id: pzSaved.id, daily: pzSaved.daily } : 'daily');
+    emit(); return;
+  }
   newGame();
 }
 /* the mode button on the board and the card at the top of the menu say what you're playing */
 export function modeLabel() {
   const d = net.game;
   if (S.mode === 'lichess') return liLabel();
+  if (S.mode === 'puzzle') return 'Puzzle' + (pz.daily ? ' · daily' : pz.p ? ' · ' + pz.p.puzzle.rating : '');
   return S.mode === 'ai' ? 'vs Stockfish · ' + levelLabel(S.lvl) : S.mode === 'local' ? 'Pass & play'
     : net.queue ? 'Online · finding ' + (net.queue.kind === 'ranked' ? 'ranked' : 'quick') + ' game…'
     : d ? 'Online · ' + (d.kind === 'ranked' ? 'Ranked' : d.kind === 'quick' ? 'Quick play' : d.name || 'Lobby') : 'Online';
@@ -958,7 +984,7 @@ export function liDisconnect() {
     .then(() => { li.msg = ''; }, (e: unknown) => {
       li.msg = e instanceof lc.LiError && e.status === 401 ? '' : 'Lichess could not be reached. Remove access at lichess.org/account/oauth/token.';
     })
-    .finally(() => { li.me = lc.session(); emit(); });
+    .finally(() => { li.me = lc.session(); pzPerm(); emit(); });
 }
 /* The account's copy of the Lichess sign-in. localStorage stays the one lichess.ts reads; this only copies it. */
 const LI_PENDING = 'sf-chess-li-pending';   // why the next sync happens, kept until one succeeds
@@ -994,7 +1020,8 @@ async function liBoot() {
   li.me = lc.session();
   li.msg = r === 'ok' ? '' : r === 'denied' ? "Lichess wasn't connected." : 'Could not connect to Lichess. Try again.';
   if (r === 'ok') { remember(LI_PENDING, 'connected'); liAccountSync(); }
-  openNew('online');
+  pzPerm();
+  openNew(S.mode === 'puzzle' ? 'puzzle' : 'online');
 }
 
 // the open requests; liGen moves on whenever a search or game is started or dropped, so late replies do nothing
@@ -1213,6 +1240,139 @@ function liLabel() {
   const f = li.full;
   if (!f) return 'Lichess';
   return 'Lichess · ' + (f.clock ? f.clock.initial / 60000 + '+' + f.clock.increment / 1000 + ' · ' : '') + (f.rated ? 'Rated' : 'Casual');
+}
+
+/* ---------- puzzles: the Lichess daily puzzle and random ones (requests: lichess.ts, rules: puzzles.ts) ---------- */
+const pz = S.pz;
+const PZ_KEY = 'sf-chess-pz';
+interface PzSaved { angle?: unknown; difficulty?: unknown; rated?: unknown; id?: string; daily?: boolean; reported?: string; seen?: string[] }
+let pzSaved: PzSaved = {};
+try { pzSaved = Object(JSON.parse(localStorage.getItem(PZ_KEY) ?? '{}')) as PzSaved; } catch { /* defaults */ }
+if (typeof pzSaved.angle === 'string') pz.angle = pzSaved.angle;
+if ((DIFFICULTIES as readonly unknown[]).includes(pzSaved.difficulty)) pz.difficulty = pzSaved.difficulty as Difficulty;
+pz.rated = pzSaved.rated !== false;
+const pzSave = (o: Partial<PzSaved>) => {
+  pzSaved = { ...pzSaved, ...o, angle: pz.angle, difficulty: pz.difficulty, rated: pz.rated };
+  try { localStorage.setItem(PZ_KEY, JSON.stringify(pzSaved)); } catch { /* storage blocked */ }
+};
+export function pzSetAngle(k: string) { pz.angle = k; pzSave({}); emit(); }
+export function pzSetDifficulty(k: Difficulty) { pz.difficulty = k; pzSave({}); emit(); }
+export function pzSetRated(v: boolean) { pz.rated = v; pzSave({}); emit(); }
+
+/** Can results go to Lichess? A connection made before puzzles may only play games. */
+function pzPerm() {
+  const token = lc.session()?.token;
+  if (!token) { if (pz.perm !== 'none') { pz.perm = 'none'; emit(); } return; }
+  lc.scopes().then(sc => {
+    if (lc.session()?.token !== token) return;
+    pz.perm = sc.includes('puzzle:write') ? 'ok' : 'old'; emit();
+  }, () => {});
+}
+
+// pzGen moves on with every puzzle and mode switch, so a late reply or timer does nothing
+let pzT = 0, pzGen = 0;
+type PzWhat = 'daily' | 'next' | { id: string; daily?: boolean };
+let pzLast: PzWhat = 'daily';
+function pzStop() { pzGen++; clearTimeout(pzT); pz.busy = false; }
+const pzWant = () => pz.p?.puzzle.solution[pz.step];
+const pzCanMove = () => pz.state === 'solving' && !pz.busy && S.game.turn() === pz.my;
+/** One step later, unless the puzzle or mode has changed meanwhile. */
+function pzLater(ms: number, fn: () => void) { const gen = pzGen; clearTimeout(pzT); pzT = window.setTimeout(() => { if (gen === pzGen) fn(); }, ms); }
+
+function pzLoad(what: PzWhat) {
+  pzStop(); stopAll(); resetPlan(); closeDlg();
+  const gen = pzGen;
+  pzLast = what;
+  Object.assign(pz, { p: null, state: 'loading', failed: false, diff: null, msg: '', step: 0, daily: what === 'daily' || (typeof what === 'object' && !!what.daily) });
+  S.over = false; S.viewPly = null; S.sel = null; S.hintMove = null; S.hintTxt = '';
+  emit();
+  (async () => {
+    if (what === 'daily') return lc.puzzleDaily();
+    if (typeof what === 'object') return lc.puzzleById(what.id);
+    const auth = pz.perm === 'ok';
+    // without an account Lichess may hand back one seen here lately: ask again, twice at most
+    for (let i = 0; ; i++) {
+      const p = await lc.puzzleNext({ angle: pz.angle, difficulty: pz.difficulty, auth });
+      if (auth || i >= 2 || !(pzSaved.seen ?? []).includes(p.puzzle.id)) return p;
+    }
+  })().then(p => { if (gen === pzGen) pzBegin(p); }, (e: unknown) => {
+    if (gen !== pzGen) return;
+    pz.state = 'error'; pz.msg = liErrText(e, 'Could not load a puzzle from Lichess.'); emit();
+  });
+}
+/** Set the board just before the opponent's move, solver's side at the bottom from the start, then play that move. */
+function pzBegin(p: lc.LiPuzzle) {
+  let st;
+  try { st = startOf(p); } catch { pz.state = 'error'; pz.msg = "This puzzle couldn't be read."; emit(); return; }
+  pz.p = p; pz.my = S.me = st.solver; pz.state = 'solving'; pz.busy = true;
+  S.game = new Chess(st.fen); S.flipped = st.solver === 'b';
+  pzSave({ id: p.puzzle.id, daily: pz.daily, seen: seenAdd(pzSaved.seen ?? [], p.puzzle.id) });
+  render();
+  pzLater(500, () => { pz.busy = false; after(play(S.game, st.last)); });
+}
+function pzMoved(m: Move) {
+  const want = pzWant();
+  if (pz.state !== 'solving' || !want) return;
+  if (!isRight(m.before, uciOf(m), want)) {
+    pz.failed = true; pz.busy = true; pz.msg = "That's not the move. Try again."; emit();
+    pzLater(600, () => { pz.busy = false; S.game.undo(); render(); });
+    return;
+  }
+  pz.msg = ''; pz.step++;
+  if (S.game.isCheckmate() || !pzWant()) { pzDone(); return; }
+  pz.busy = true; emit();
+  pzLater(500, () => { const r = pzWant()!; pz.step++; pz.busy = false; after(play(S.game, fromUci(r))); if (!pzWant()) pzDone(); });
+}
+function pzDone() {
+  const p = pz.p; if (!p) return;
+  pz.state = 'done'; pz.busy = false; S.over = true; S.hintMove = null;
+  emit();
+  // once per puzzle: a reload replays it, but Lichess has its result already
+  if (pz.perm !== 'ok' || pzSaved.reported === p.puzzle.id) return;
+  pzSave({ reported: p.puzzle.id });
+  const gen = pzGen;
+  lc.puzzleReport({ id: p.puzzle.id, win: !pz.failed, rated: pz.rated }).then(d => {
+    if (gen === pzGen) { pz.diff = d; emit(); }
+  }, (e: unknown) => { if (gen === pzGen) { pz.msg = liErrText(e, "Lichess didn't save this result."); emit(); } });
+}
+
+/** From New game: switch to puzzles and load one. */
+function pzStart(what: PzWhat) {
+  closeNew();
+  if (S.mode !== 'puzzle') setMode('puzzle');
+  autoHide(); pzLoad(what);
+}
+export const pzDaily = () => pzStart('daily');
+export const pzNext = () => pzStart('next');
+export const pzRetry = () => pzLoad(pzLast);
+/** Lights the piece to move. Like on Lichess, the puzzle then counts as failed. */
+export function pzHint() {
+  const want = pzWant();
+  if (!pzCanMove() || !want) return;
+  pz.failed = true;
+  S.hintMove = want.slice(0, 2) + want.slice(0, 2);   // the board lights both squares of a hint: here, just the piece's
+  emit();
+}
+/** Plays the rest of the line, a move at a time. */
+export function pzSolution() {
+  if (pz.state !== 'solving' || pz.busy) return;
+  pz.failed = true; pz.busy = true; pz.msg = ''; S.hintMove = null; S.viewPly = null;
+  const next = () => {
+    const u = pzWant();
+    if (!u) { pzDone(); return; }
+    pz.step++;
+    S.viewPly = null; S.sel = null; render(play(S.game, fromUci(u)));
+    pzLater(600, next);
+  };
+  next();
+}
+function pzStatus() {
+  if (pz.state === 'loading') return 'Loading puzzle…';
+  if (pz.state === 'error') return 'No puzzle';
+  if (pz.state === 'done') return pz.failed ? '✗ Puzzle failed' : '✓ Solved';
+  if (pz.state !== 'solving') return 'Puzzles';
+  const chk = S.game.inCheck() ? 'Check! ' : '';
+  return chk + (S.game.turn() === pz.my ? 'Your turn: find the best move for ' + cname(pz.my) : "Opponent's move");
 }
 
 /* ---------- dialogs: promotion and game over share one dialog; its close parts carry the choice ---------- */
@@ -1599,7 +1759,8 @@ applyCfg();
 applyPieces();
 
 /* ---------- New game dialog: pick an opponent and options; nothing changes until Start (or Quick play / Ranked / Join) ---------- */
-const inProgress = () => S.mode === 'lichess' ? liLive() : S.mode !== 'online' && S.game.history().length > 0 && !S.over;
+// a puzzle is never "in progress": leaving one costs nothing
+const inProgress = () => S.mode === 'lichess' ? liLive() : S.mode !== 'online' && S.mode !== 'puzzle' && S.game.history().length > 0 && !S.over;
 /* the first press of a button that would throw away a game in progress asks again */
 export function guard(key: string, fn: () => void) {
   // leaving a live Lichess game costs real clock time, so ask even with confirmations off
@@ -1620,7 +1781,7 @@ export function ngSetMode(m: Mode) {
 let ngPrepAt = 0;
 function prepNew(m?: Mode) {
   S.ng = { mode: m ?? (S.mode === 'lichess' ? 'online' : S.mode), side: S.choice, lvl: S.lvl, delay: S.cfg.sfDelay, flip: S.autoFlip, sure: '', warn: '' };
-  li.me = lc.session();   // it may have been connected or removed in another tab
+  li.me = lc.session(); pzPerm();   // it may have been connected or removed in another tab
   if (S.ng.mode === 'online') void netInit();
 }
 /* open from code (palette, N key). The board and menu buttons use DialogTrigger instead, which is what
@@ -1649,9 +1810,9 @@ export function startNew() {
 export const act = {
   new: () => openNew(),
   flip: () => { clearTimeout(flipTimer); turnBoard(!S.flipped); },
-  hint: () => { if (!remote() && !hintOff() && (S.mode === 'local' || S.game.turn() === S.me)) search('hint'); },
+  hint: () => { if (!noHelp() && !hintOff() && (S.mode === 'local' || S.game.turn() === S.me)) search('hint'); },
   undo: () => {
-    if (remote() || undoOff()) return;
+    if (noHelp() || undoOff()) return;
     stopAll(); clearTimeout(flipTimer); resetPlan(); S.over = false; S.viewPly = null; closeDlg();
     S.game.undo(); if (S.mode === 'ai' && S.game.turn() !== S.me) S.game.undo();
     S.sel = null; S.hintMove = null; S.hintTxt = '';
@@ -1744,13 +1905,13 @@ export function autoHide() { if (S.cfg.autohide && S.menuOpen) setMenu(false); }
 type CmdItem = { value: string; label: string; disabled?: boolean; keywords?: string[]; items?: CmdItem[] };
 type CmdGroup = { type: 'group'; label: string; items: CmdItem[] };
 export function commands(): CmdGroup[] {
-  const online = remote(), n = S.game.history().length;
+  const online = remote(), help = !noHelp(), n = S.game.history().length;
   const pick = (on: boolean, v: string, label: string): CmdItem => ({ value: v, label: (on ? '● ' : '○ ') + label });
   return [
     { type: 'group', label: 'Game', items: [
       { value: 'new', label: 'New game…', keywords: ['mode', 'start', 'restart'] },
-      { value: 'undo', label: 'Take back move', disabled: online || undoOff() },
-      { value: 'hint', label: 'Hint: ask Stockfish', disabled: online || hintOff() },
+      { value: 'undo', label: 'Take back move', disabled: !help || undoOff() },
+      { value: 'hint', label: 'Hint: ask Stockfish', disabled: !help || hintOff() },
       { value: 'flip', label: 'Flip board', keywords: ['rotate', 'turn'] },
       { value: 'pgn', label: 'Copy PGN', disabled: !n, keywords: ['export', 'clipboard'] }] },
     { type: 'group', label: 'Review', items: [
@@ -1760,7 +1921,7 @@ export function commands(): CmdGroup[] {
       { value: 'last', label: 'Go to current position', disabled: S.viewPly === null }] },
     { type: 'group', label: 'Play', items: [
       { value: 'mode', label: 'Switch mode…', keywords: ['online', 'two players', 'pass and play', 'stockfish', 'game mode'], items: [
-        pick(S.mode === 'ai', 'mode:ai', 'vs Stockfish'), pick(S.mode === 'local', 'mode:local', 'Pass & play'), pick(online, 'mode:online', 'Online')] },
+        pick(S.mode === 'ai', 'mode:ai', 'vs Stockfish'), pick(S.mode === 'local', 'mode:local', 'Pass & play'), pick(online, 'mode:online', 'Online'), pick(S.mode === 'puzzle', 'mode:puzzle', 'Puzzles')] },
       { value: 'lvl', label: 'Stockfish strength…', keywords: ['level', 'difficulty', 'elo'], disabled: S.mode !== 'ai', items: LEVELS.map((L, i) => pick(S.lvl === i + 1, 'lvl:' + (i + 1), (i + 1) + ' · ' + L.n + ' · ~' + L.e + ' Elo')) }] },
     { type: 'group', label: 'Look', items: [
       { value: 'mood', label: 'Mood…', keywords: ['theme', 'colours', 'colors'], items: THEMES.map((t, i) => pick(S.theme === i, 'mood:' + i, t.n)) },
@@ -1776,7 +1937,7 @@ export function commands(): CmdGroup[] {
   ];
 }
 export const commandData = (): CommandData => commands();
-const asMode = (v: string | null | undefined): Mode | null => v === 'ai' || v === 'local' || v === 'online' ? v : null;
+const asMode = (v: string | null | undefined): Mode | null => v === 'ai' || v === 'local' || v === 'online' || v === 'puzzle' ? v : null;
 /** Run a palette command; true when the palette should close. */
 export function runCmd(v: string): boolean {
   const [k = '', arg] = v.split(':');

@@ -1,6 +1,6 @@
 import type { Color } from 'chess.js';
 
-export type Mode = 'ai' | 'local' | 'online' | 'lichess';
+export type Mode = 'ai' | 'local' | 'online' | 'lichess' | 'puzzle';
 export type SideChoice = Color | 'r';
 export type GameKind = 'quick' | 'ranked' | 'lobby';
 export type QueueKind = 'quick' | 'ranked';
